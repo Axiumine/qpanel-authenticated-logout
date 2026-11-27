@@ -1,0 +1,108 @@
+import { throwAccessTokenExpiredOrDeleted } from '@axiumine/koa-utils/graphQL/throw/throwAccessTokenExpiredOrDeleted'
+import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { logoutSession, revokeAllSessions } from '@thedoctorweb_agency/qpanel-common/session/revoke'
+import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { GraphQLBoolean, GraphQLNonNull, GraphQLObjectType, GraphQLSchema } from 'graphql'
+import type Keygrip from 'keygrip'
+
+import type { LogoutContext } from './auth.mts'
+import { guarded } from './errors.mts'
+import { clearRefreshCookie, readRefreshToken } from './refreshCookie.mts'
+
+/** The Redis commands the two operations use, and nothing else: every one of them on a single key. */
+export type LogoutStore = Pick<SessionStore, 'hGet' | 'hKeys' | 'hDel' | 'del'>
+
+export interface SchemaDeps {
+  store: LogoutStore
+  keys: Keyspace
+  /** Verifies the refresh cookie. The same keys sign the cookie that `clearRefreshCookie` expires. */
+  keygrip: Keygrip
+  /** Receives the original of an unexpected error. Nothing else gets to see it. */
+  onError: (error: unknown) => void
+}
+
+/**
+ * The GraphQL surface of the service, on `POST /logout`:
+ *
+ * - `Query.ping`: `true`, for a client that wants to know that its access token reached the service. It exists because a schema
+ *   needs a query root.
+ * - `Mutation.logout`: ends the current session and clears the refresh cookie. Idempotent.
+ * - `Mutation.logoutAll`: ends every session of the admin and clears the refresh cookie.
+ *
+ * ⚠️ **No operation writes the audit log or PostgreSQL**: a logout is a Redis delete (ADR-006), and the service holds no database
+ * connection at all.
+ */
+export function createSchema({ store, keys, keygrip, onError }: SchemaDeps): GraphQLSchema {
+  /**
+   * Ends the session the request names, and clears the cookie whatever happens.
+   *
+   * The refresh half comes from the signed cookie: `logoutSession` ends the access half the refresh hash records, the presented
+   * access token, the refresh hash and the index field, in the order qpanel-common prescribes. Without a usable cookie only the
+   * presented access token can go (`keys.session` builds its key; the digest is the whole key), and the refresh session lives
+   * until its own cap with no cookie left to present it.
+   *
+   * ⚠️ **The clear is in a `finally`**: a Redis error half-way must not leave a live `refresh_token` cookie in a browser that was
+   * told to log out. The error still reaches the caller, as a generic 500.
+   */
+  async function logout(ctx: LogoutContext): Promise<boolean> {
+    const { prefixedAccessToken } = ctx.state.access
+
+    try {
+      const prefixedRefreshToken = readRefreshToken(ctx, keygrip)
+
+      if (prefixedRefreshToken === undefined) await store.del(keys.session(prefixedAccessToken))
+      else await logoutSession(store, keys, { prefixedRefreshToken, prefixedAccessToken })
+    } finally {
+      clearRefreshCookie(ctx)
+    }
+
+    return true
+  }
+
+  /**
+   * Ends every session of the admin the access token belongs to, and clears the cookie. A token with no session behind it names
+   * no admin: it answers 498, which the client answers with a refresh and a second try.
+   *
+   * ⚠️ **The presented access token goes first and on its own**: the index reaches only sessions that still have a refresh half,
+   * so an access token whose refresh session already expired would otherwise outlive the "sign out everywhere" that was asked for.
+   */
+  async function logoutAll(ctx: LogoutContext): Promise<boolean> {
+    const { prefixedAccessToken, session } = ctx.state.access
+
+    if (session === undefined) return throwAccessTokenExpiredOrDeleted()
+
+    try {
+      await store.del(keys.session(prefixedAccessToken))
+      await revokeAllSessions(store, keys, session.adminId)
+    } finally {
+      clearRefreshCookie(ctx)
+    }
+
+    return true
+  }
+
+  return new GraphQLSchema({
+    query: new GraphQLObjectType<unknown, LogoutContext>({
+      name: 'Query',
+      fields: {
+        ping: { type: new GraphQLNonNull(GraphQLBoolean), description: 'Always true.', resolve: () => true }
+      }
+    }),
+    mutation: new GraphQLObjectType<unknown, LogoutContext>({
+      name: 'Mutation',
+      fields: {
+        logout: {
+          type: new GraphQLNonNull(GraphQLBoolean),
+          description:
+            'Ends the current session and clears the refresh cookie. Idempotent: an expired session answers true too.',
+          resolve: guarded(onError, (_source: unknown, _args: unknown, ctx: LogoutContext) => logout(ctx))
+        },
+        logoutAll: {
+          type: new GraphQLNonNull(GraphQLBoolean),
+          description: 'Ends every session of the admin and clears the refresh cookie. Needs a live access token.',
+          resolve: guarded(onError, (_source: unknown, _args: unknown, ctx: LogoutContext) => logoutAll(ctx))
+        }
+      }
+    })
+  })
+}

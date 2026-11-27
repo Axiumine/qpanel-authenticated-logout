@@ -1,2 +1,101 @@
 # qpanel-authenticated-logout
-qPanel service: logout
+
+qPanel's logout service: Koa 3, Apollo Server 5, GraphQL over `POST`, port **4144**. It ends the admin's session and clears the
+refresh cookie. Redis only: a logout is a delete (ADR-006), so there is no PostgreSQL connection and no audit event.
+
+Read the workspace `CLAUDE.md` first (stack, git flow, secrets, CI) and this repo's `CLAUDE.md` for its traps.
+
+## What it does
+
+Every request to `/logout` carries `Authorization: Bearer access:<uuid>`. The service reads the session behind it through
+qpanel-common's session helpers (`readAccessSession`; a Redis key is always the digest of the token, built by `createKeyspace`,
+never by hand) and runs one of three operations:
+
+| Operation | Does | Answers |
+|---|---|---|
+| `mutation { logout }` | ends the current session, both halves, and clears the refresh cookie | `true` |
+| `mutation { logoutAll }` | ends every session of the admin, both halves, and clears the refresh cookie | `true` |
+| `query { ping }` | nothing; a schema needs a query root | `true` |
+
+### `logout`
+
+Idempotent. The refresh half is found through the signed `refresh_token` cookie (`verifySignedRefreshToken` of koa-utils, against
+the Keygrip keys); `logoutSession` of qpanel-common then deletes the access half the refresh session names, the presented access
+token, the refresh session and its index field, in the order the library prescribes.
+
+- **An access session that already expired** still answers `true`, still ends the refresh session the cookie names and still
+  clears the cookie.
+- **A missing, unsigned or wrongly signed cookie** is not an error: only the presented access token is deleted, the cookie is
+  cleared, and the answer is `true`. The refresh session is then not ended: the access hash does not point to its refresh
+  session, so without the cookie there is nothing to name it by. It stays unreachable (no cookie holds its token any more) and
+  expires on its own cap. `logoutAll` is the operation that ends it.
+- **The cookie is cleared even when Redis fails half-way** (a `finally`); the caller gets the generic 500.
+
+### `logoutAll`
+
+Ends the presented access token first and on its own, then every refresh session in the admin's index with both halves
+(`revokeAllSessions`), then clears the cookie. A well formed token with no session behind it names no admin and answers **498**
+(`Invalid Token`): the client refreshes and tries again.
+
+### The cookie it clears
+
+`refresh_token` and its signature `refresh_token.sig`, both expired (`Thu, 01 Jan 1970`), with the attributes the refresh service
+sets them with (`refreshTokenOptions` of koa-utils): `path=/`, `httponly`, `samesite=strict`. `Secure` is added at the edge by
+nginx. A cookie is only removed by a `Set-Cookie` with the same name, path and domain, which is why the options are the same
+object. The Keygrip keys come from the wrapped record in Redis (`<REDIS_KEY>keygrip`), unwrapped with `KEYGRIP_KEK` and read
+**once at boot**: a rotation takes effect when the service restarts. A service that cannot read the record does not start.
+
+## Endpoints
+
+| Method and path | Auth | Answers |
+|---|---|---|
+| `POST /logout` | access token | GraphQL. `application/json` bodies only, up to 16 kb |
+| `GET /health` | none | `{ "status": "OK", "timestamp": "<ISO>" }`; touches no datastore |
+
+Any other method on `/logout` is `405` with `Allow: POST`; `csrfPrevention` refuses a request a browser could send with no
+preflight (`text/plain`, a form). Introspection is on outside production. Errors are `{ "message", "description" }` or a GraphQL
+error with the same texts, and **nothing of an unexpected error reaches the response**: a Redis error is a generic `500`, the
+original goes to stderr as one line (name and message, no stack, no cause). `401` is the same for a missing, malformed or
+non-uuid token.
+
+## Environment
+
+Loaded by `src/index.mts` from the process first, then from the workspace's shared env file (found by walking up) and this repo's
+own env file, in that order; a value that is already set always wins. `env.example` is the template.
+
+| Variable | Meaning |
+|---|---|
+| `PORT` | `4144` |
+| `NODE_ENV` | `production` turns introspection off |
+| `REDIS_IS_CLUSTER` | must be `1` |
+| `REDIS_DB1_HOST` `REDIS_DB1_PORT`, `REDIS_DB2_*`, `REDIS_DB3_*` | the three cluster root nodes |
+| `REDIS_USERNAME` `REDIS_PASSWORD` | the ACL user of the environment, e.g. `qpanel_dev` |
+| `REDIS_KEY` | its prefix with the colon, e.g. `qpanel_dev:` |
+| `KEYGRIP_KEK` | base64 of 32 bytes: unwraps the Keygrip keys |
+| `DSN` | reserved, not read |
+
+A missing variable stops the process at boot and names the variable, never a value.
+
+## Run
+
+```
+yarn install
+yarn start           # node src/index.mts (Node type stripping, no build)
+yarn dev             # the same, with --watch
+yarn lint:check && yarn typecheck && yarn test:cov
+```
+
+`SIGTERM` and `SIGINT` stop Apollo and the HTTP server, then close the Redis client, with a 10 s deadline. The service binds every
+interface, like the other services: nginx is the edge.
+
+## Tests
+
+`yarn test` runs both folders; `yarn test:cov` adds the 100% gate on four metrics.
+
+- `test/unit/` starts the real Koa and Apollo app on an ephemeral port over an in-memory stand-in for Redis
+  (`test/support/fakeStore.mts`, which logs every command: the order of a revocation is its security content).
+- `test/integration/` runs the same app against the real cluster as `qpanel_dev`, under `qpanel_dev:test:<run id>:`, with sessions
+  made by qpanel-common's `createSession`, and once through the Redis client of koa-utils, the one `src/index.mts` uses. It needs
+  the `REDIS_*` variables, loaded from the env files like the service does. In CI the cluster is a throwaway container.
+
+Never run `yarn test:mutation` by hand: `pre-push` and CI are its callers.

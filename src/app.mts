@@ -1,0 +1,126 @@
+import http from 'node:http'
+
+import { ApolloServer } from '@apollo/server'
+import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer'
+import { koaMiddleware } from '@as-integrations/koa'
+import { throwGraphQLError } from '@axiumine/koa-utils/graphQL/throw/throwGraphQLError'
+import { createKoaErrorHandler } from '@axiumine/koa-utils/koa/createKoaErrorHandler'
+import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import Keygrip from 'keygrip'
+import Koa, { type Middleware } from 'koa'
+import bodyParser from 'koa-bodyparser'
+
+import { authenticate, type LogoutContext, type LogoutState } from './auth.mts'
+import { failureOf } from './errors.mts'
+import { createSchema, type SchemaDeps } from './schema.mts'
+
+/** The GraphQL endpoint, and the only path that is not `/health`. */
+export const ENDPOINT = '/logout'
+
+/** The health endpoint: no authentication, no datastore, nothing to leak. */
+export const HEALTH_PATH = '/health'
+
+/** The most a request body may weigh. The largest operation here is a few dozen bytes. */
+export const BODY_LIMIT = '16kb'
+
+export interface AppDeps extends SchemaDeps {
+  /** The only commands the authentication reads sessions with. */
+  store: SchemaDeps['store'] & Pick<SessionStore, 'hGetAll'>
+  /** `NODE_ENV` is `production`: schema introspection is off. */
+  production: boolean
+}
+
+/** `middleware` for one path and no other: the rest of the stack goes on to the next one. */
+function scoped<State>(path: string, middleware: Middleware<State>): Middleware<State> {
+  return async (ctx, next) => {
+    if (ctx.path === path) await middleware(ctx, next)
+    else await next()
+  }
+}
+
+/** The health answer, by the clock the caller gives (the tests move it). */
+export function healthResponse(now: Date = new Date()): { status: string; timestamp: string } {
+  return { status: 'OK', timestamp: now.toISOString() }
+}
+
+/**
+ * Builds the Koa app, the HTTP server and Apollo, and starts Apollo, WITHOUT listening: the handles let `startService` and the
+ * tests drive the server.
+ *
+ * The stack, in order:
+ *
+ * 1. the error handler: every failure becomes `{ message, description }` with the status `failureOf` says. ⚠️ Nothing of an
+ *    unexpected error reaches the response (`failureOf`); the original goes to `onError`, which is the service's log.
+ * 2. `GET /health`.
+ * 3. `/logout`, only for POST (405 and `Allow: POST` otherwise), then only with an access token (401), then the JSON body
+ *    parser, then Apollo with `csrfPrevention`. Authentication comes before the body is read: a request with no token costs one
+ *    header read.
+ *
+ * ⚠️ **`app.keys` is the Keygrip set that verifies the refresh cookie and signs its clearing**, read once at boot. A rotation of
+ * the key set takes effect when the service restarts (qpanel-common README, "Keygrip keys").
+ */
+export async function createApp(deps: AppDeps) {
+  const { store, keys, keygrip, production, onError } = deps
+  const app = new Koa<LogoutState>()
+  const callback = app.callback()
+  const httpServer = http.createServer((request, response) => {
+    // Koa's callback answers every error itself (its `onerror`), so the promise it returns never rejects.
+    void callback(request, response)
+  })
+
+  app.keys = keygrip
+  // Koa prints the stack of every error it did not expose, a 401 included. The error handler below reports what is worth a line.
+  app.silent = true
+  app.use(
+    createKoaErrorHandler({
+      statusOf: (error) => failureOf(error).status,
+      bodyOf: (error) => {
+        const { message, description } = failureOf(error)
+
+        return { message, description }
+      },
+      report: (error) => {
+        if (failureOf(error).status >= 500) onError(error)
+      }
+    }) as Middleware<LogoutState>
+  )
+
+  app.use((ctx, next) => {
+    if (ctx.path !== HEALTH_PATH) return next()
+
+    ctx.status = 200
+    ctx.body = healthResponse()
+
+    return undefined
+  })
+
+  app.use(
+    scoped(ENDPOINT, (ctx, next) => {
+      if (ctx.method === 'POST') return next()
+
+      ctx.set('Allow', 'POST')
+
+      return throwGraphQLError(405, 'Method Not Allowed', 'Use POST.')
+    })
+  )
+  app.use(scoped(ENDPOINT, authenticate(store, keys)))
+  app.use(scoped(ENDPOINT, bodyParser({ enableTypes: ['json'], jsonLimit: BODY_LIMIT })))
+
+  const apolloServer = new ApolloServer<LogoutContext>({
+    schema: createSchema(deps),
+    plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
+    csrfPrevention: true,
+    introspection: !production,
+    includeStacktraceInErrorResponses: false
+  })
+
+  await apolloServer.start()
+  app.use(scoped(ENDPOINT, koaMiddleware(apolloServer, { context: ({ ctx }) => Promise.resolve(ctx) })))
+
+  return { app, httpServer, apolloServer }
+}
+
+/** The keys of the Keygrip record, newest first, as the signing set: SHA-512 HMAC, as the refresh service signs. */
+export function createKeygrip(materials: readonly string[]): Keygrip {
+  return new Keygrip([...materials], 'sha512')
+}
