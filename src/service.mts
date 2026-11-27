@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import type http from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -20,14 +21,10 @@ export interface ServiceOptions {
   onError: (error: unknown) => void
 }
 
-function listen(server: http.Server, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen({ port }, () => {
-      server.off('error', reject)
-      resolve()
-    })
-  })
+/** Listens on `port`. `once` rejects on an `'error'` before `'listening'` (a port in use) and removes both of its listeners. */
+async function listen(server: http.Server, port: number): Promise<void> {
+  server.listen({ port })
+  await once(server, 'listening')
 }
 
 /**
