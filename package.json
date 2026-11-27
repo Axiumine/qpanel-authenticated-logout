@@ -1,0 +1,59 @@
+{
+  "name": "qpanel-authenticated-logout",
+  "version": "1.0.0",
+  "private": true,
+  "description": "qPanel logout service: ends the current session or every session of the admin, and clears the refresh cookie",
+  "type": "module",
+  "engines": {
+    "node": "^26.13.1"
+  },
+  "packageManager": "yarn@4.18.1",
+  "scripts": {
+    "dev": "node --watch src/index.mts",
+    "start": "node src/index.mts",
+    "lint": "eslint --fix . && prettier --write .",
+    "lint:check": "eslint . && prettier --check .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:cov": "vitest run --coverage && node scripts/coverage-audit.mjs",
+    "test:mutation": "stryker run",
+    "semgrep": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --config semgrep/ $(find src -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
+    "semgrep:ci": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --error --sarif --output semgrep.sarif --config semgrep/ $(find src -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
+    "qodana": "./qodana.sh",
+    "hooks:install": "git rev-parse --git-dir > /dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "postinstall": "yarn run hooks:install"
+  },
+  "dependencies": {
+    "@apollo/server": "^5.5.1",
+    "@as-integrations/koa": "^3.0.0",
+    "@axiumine/koa-utils": "^9.3.0",
+    "@thedoctorweb_agency/qpanel-common": "^0.1.0",
+    "graphql": "^16.15.0",
+    "keygrip": "^1.1.0",
+    "koa": "^3.3.0",
+    "koa-bodyparser": "^4.4.1",
+    "redis": "^6.3.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/keygrip": "^1.0.6",
+    "@types/koa": "^3.0.3",
+    "@types/koa-bodyparser": "^4.3.13",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.15.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "resolutions": {
+    "@graphql-tools/utils@npm:^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2": "npm:^12.1.0"
+  }
+}

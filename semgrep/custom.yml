@@ -1,0 +1,131 @@
+# Project-specific Semgrep rules for qpanel-authenticated-logout.
+#
+# The vendored registry packs (vendor/typescript.yml, vendor/secrets.yml) are loaded next to this file by the
+# `semgrep` / `semgrep:ci` yarn scripts (`--config semgrep/`). This file holds only what is specific to a service that
+# handles access tokens, the refresh cookie and the key that unwraps the Keygrip keys: where they may go, what a Redis
+# command may look like on a cluster, and what a response may say. The scan covers src/ only, so a finding here is a
+# finding in shipped code.
+rules:
+  # src/index.mts is the one file that logs, and it logs a name and a message (describe()), never an argument it was handed.
+  # A token, a cookie, a KEK or a key in a log line ends up in a file that is read by more people than the vault is.
+  - id: qpanel-no-log-secret
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Do not log a token, a cookie, a key or a password. A log line is read by more people than the vault is: log a name and a message, never a value.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: console.$METHOD(..., $ARG, ...)
+          - pattern: console.$METHOD(`...${$ARG}...`)
+          - pattern: $LOG.$METHOD(..., $ARG, ...)
+          - pattern: $LOG.$METHOD(`...${$ARG}...`)
+      - metavariable-regex:
+          metavariable: $LOG
+          regex: ^(console|log|logger)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i)(token|cookie|authorization|password|passphrase|secret|kek|keygrip|material|signature|credential)
+
+  # Errors carry fixed messages here (errors.mts: failureOf). What is in a constructor argument reaches onError, and from there a log.
+  - id: qpanel-no-secret-in-error
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Do not put a token, a cookie, a key or a password in an error. What is in it reaches the service's log.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: new $ERROR(..., $ARG, ...)
+          - pattern: new $ERROR(`...${$ARG}...`)
+      - metavariable-regex:
+          metavariable: $ERROR
+          regex: ^(Error|TypeError|RangeError|GraphQLError)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i)^(\w*token\w*|\w*cookie\w*|authorization|password|passphrase|secret|kek|keygrip|material|signature|credential)$
+
+  # A multi-key command on a Redis cluster fails with CROSSSLOT unless every key shares a hash tag, and one that works on a
+  # single node in development is the failure that ships. One command, one key (qpanel-common README, "Sessions").
+  - id: qpanel-single-key-redis-command
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      One command, one key. The qPanel Redis is a cluster: a command on several keys fails with CROSSSLOT unless they share a hash tag, and a transaction or a script is no way round it. Issue one command per key.
+    metadata:
+      category: correctness
+      confidence: HIGH
+    pattern-either:
+      - pattern: $STORE.del($A, $B, ...)
+      - pattern: $STORE.del([...])
+      - pattern: $STORE.unlink(...)
+      - pattern: $STORE.mGet(...)
+      - pattern: $STORE.multi(...)
+      - pattern: $STORE.eval(...)
+      - pattern: $STORE.evalSha(...)
+      - pattern: $STORE.scan(...)
+      - pattern: $STORE.keys(...)
+
+  # Keys, IVs and tokens come from node:crypto. ESLint bans Math.random too; this is the second lock, for a scan that runs
+  # where ESLint does not.
+  - id: qpanel-no-math-random
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Math.random is not a source of secrets. Tokens and keys come from node:crypto (randomBytes, randomUUID).
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: Math.random()
+
+  # The one shape of a Redis key is the one qpanel-common's createKeyspace builds, from the digest of the token. A key written
+  # with the token in it is the raw-token shape of koa-utils' own middleware, which this service does not use.
+  - id: qpanel-no-raw-token-key
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Build a Redis key with the Keyspace of qpanel-common (keys.session(...)), never by hand: a key that holds a token is a token in the keyspace.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    pattern-either:
+      - pattern-regex: '`[^`]*\b(access|refresh):\$\{'
+      - pattern: $A + "access:" + $B
+      - pattern: $A + "refresh:" + $B
+
+  # An error page that holds a stack trace and a schema that anyone can introspect are two ways to learn the code from the outside.
+  - id: qpanel-no-stacktrace-in-response
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Apollo must not put a stack trace in a response.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: '{..., includeStacktraceInErrorResponses: true, ...}'
+
+  - id: qpanel-no-unconditional-introspection
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Introspection is off in production: it follows NODE_ENV, it is never a literal true.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: '{..., introspection: true, ...}'
+
+  - id: qpanel-no-disabled-tls-verification
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Do not turn certificate verification off.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern-either:
+      - pattern: '{..., rejectUnauthorized: false, ...}'
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
