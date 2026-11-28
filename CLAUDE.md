@@ -33,11 +33,15 @@ out. `signed: true` is explicit because `refresh_token.sig` is the other half of
 (`failureOf`), and `guarded` wraps every resolver. A Redis error is a generic 500; the original goes to `onError`, which prints one line:
 name and message, never the cause or a stack. Never log or put in an error a token, a cookie, a key or a value of the environment.
 
-⚠️ **`logout` without a usable cookie ends only the access half.** The access hash does not point at its refresh session, so there is
-nothing to name it by. That is documented in the README, and it is why `logoutAll` exists. Do not "fix" it by scanning Redis.
+⚠️ **`logout` without a usable cookie ends the whole login through `logoutAccessSession`**, not only the access key: the access hash
+names its login family (`familyId`, qpanel-common 0.2.0), and the family set names every access and refresh session of it, rotations
+included. Do not put the single `store.del(keys.session(prefixedAccessToken))` back, and do not scan Redis for the refresh session
+(no `SCAN`, and the family walk is the answer). The 0.1.0 caveat stays: an access hash minted before 0.2.0 has no `familyId`, so it
+ends only itself, and its refresh session lives until its cap; such a hash expires within 90 minutes, and `logoutAll` ends the rest.
+With a cookie, `logoutSession` still runs: the cookie, not the family, names the refresh half.
 
-⚠️ **The Keygrip keys are read once, at boot** (`readKeygrip`), and a service that cannot read the record does not start. Signing is
-SHA-512, as the refresh service does; `createKeygrip` is the one place that says so.
+⚠️ **The Keygrip keys are read once, at boot** (`readKeygrip`), and a service that cannot read the record does not start. The algorithm is
+qpanel-common's `KEYGRIP_ALGORITHM` (`session/keygrip`), the one every service signs with; `createKeygrip` is the one place here that uses it.
 
 ⚠️ **`graphql` must be one copy under vitest.** `vitest.config.mts` aliases it to its CommonJS entry, because vite would otherwise hand the
 tests the `.mjs` build while Apollo and koa-utils get the CJS one: `instanceof GraphQLError` is false and Apollo refuses the schema

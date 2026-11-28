@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import Keygrip from 'keygrip'
 import type { Context } from 'koa'
 import { describe, expect, it } from 'vitest'
@@ -16,7 +17,7 @@ function contextWith(cookie: string | undefined): Context {
 }
 
 function signed(token: string, material = MATERIAL): string {
-  return `refresh_token=${token}; refresh_token.sig=${new Keygrip([material], 'sha512').sign(`refresh_token=${token}`)}`
+  return `refresh_token=${token}; refresh_token.sig=${new Keygrip([material], KEYGRIP_ALGORITHM).sign(`refresh_token=${token}`)}`
 }
 
 describe('readRefreshToken', () => {

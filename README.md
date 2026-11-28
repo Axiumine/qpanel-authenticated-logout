@@ -19,16 +19,22 @@ never by hand) and runs one of three operations:
 
 ### `logout`
 
-Idempotent. The refresh half is found through the signed `refresh_token` cookie (`verifySignedRefreshToken` of koa-utils, against
-the Keygrip keys); `logoutSession` of qpanel-common then deletes the access half the refresh session names, the presented access
-token, the refresh session and its index field, in the order the library prescribes.
+Idempotent. With a usable cookie, the refresh half is found through the signed `refresh_token` cookie (`verifySignedRefreshToken`
+of koa-utils, against the Keygrip keys); `logoutSession` of qpanel-common then deletes the access half the refresh session names,
+the presented access token, the refresh session and its index field, in the order the library prescribes.
 
 - **An access session that already expired** still answers `true`, still ends the refresh session the cookie names and still
   clears the cookie.
-- **A missing, unsigned or wrongly signed cookie** is not an error: only the presented access token is deleted, the cookie is
-  cleared, and the answer is `true`. The refresh session is then not ended: the access hash does not point to its refresh
-  session, so without the cookie there is nothing to name it by. It stays unreachable (no cookie holds its token any more) and
-  expires on its own cap. `logoutAll` is the operation that ends it.
+- **A missing, unsigned or wrongly signed cookie** is not an error, and no longer leaves the refresh session alive. The access hash
+  records its login family (`familyId`, written by qpanel-common 0.2.0's `createSession` and by every rotation), so
+  `logoutAccessSession` ends the whole login from the access token alone: one `hGetAll` of the access hash, one `sMembers` of the
+  family set, one single-key `del` per member (every access and refresh session of the login, every rotation included), the family
+  key, and the access key last. The account index is left to its own TTLs. The cookie is cleared and the answer is `true`. Nothing
+  scans Redis (the ACL has no `SCAN`), and a cookie that fails verification is ignored, so a forged one cannot name another login's
+  refresh token: only the family of the presented access token ends.
+- **An access hash minted by qpanel-common 0.1.0 has no `familyId`.** Without a cookie, `logout` ends only that hash, and the refresh
+  session it belongs to lives until its cap (1 or 30 days), unreachable since no cookie holds its token. Such a hash expires within
+  90 minutes of its login, so the gap closes by itself; `logoutAll` ends the refresh session of such a login at once.
 - **The cookie is cleared even when Redis fails half-way** (a `finally`); the caller gets the generic 500.
 
 ### `logoutAll`

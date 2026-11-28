@@ -5,6 +5,7 @@ import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHt
 import { koaMiddleware } from '@as-integrations/koa'
 import { throwGraphQLError } from '@axiumine/koa-utils/graphQL/throw/throwGraphQLError'
 import { createKoaErrorHandler } from '@axiumine/koa-utils/koa/createKoaErrorHandler'
+import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import Keygrip from 'keygrip'
 import Koa, { type Middleware } from 'koa'
@@ -120,7 +121,7 @@ export async function createApp(deps: AppDeps) {
   return { app, httpServer, apolloServer }
 }
 
-/** The keys of the Keygrip record, newest first, as the signing set: SHA-512 HMAC, as the refresh service signs. */
+/** The keys of the Keygrip record, newest first, as the signing set: the HMAC algorithm every service signs the cookie with. */
 export function createKeygrip(materials: readonly string[]): Keygrip {
-  return new Keygrip([...materials], 'sha512')
+  return new Keygrip([...materials], KEYGRIP_ALGORITHM)
 }

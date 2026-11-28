@@ -1,6 +1,6 @@
 import { throwAccessTokenExpiredOrDeleted } from '@axiumine/koa-utils/graphQL/throw/throwAccessTokenExpiredOrDeleted'
 import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { logoutSession, revokeAllSessions } from '@thedoctorweb_agency/qpanel-common/session/revoke'
+import { logoutAccessSession, logoutSession, revokeAllSessions } from '@thedoctorweb_agency/qpanel-common/session/revoke'
 import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import { GraphQLBoolean, GraphQLNonNull, GraphQLObjectType, GraphQLSchema } from 'graphql'
 import type Keygrip from 'keygrip'
@@ -10,7 +10,7 @@ import { guarded } from './errors.mts'
 import { clearRefreshCookie, readRefreshToken } from './refreshCookie.mts'
 
 /** The Redis commands the two operations use, and nothing else: every one of them on a single key. */
-export type LogoutStore = Pick<SessionStore, 'hGet' | 'hKeys' | 'hDel' | 'del'>
+export type LogoutStore = Pick<SessionStore, 'hGet' | 'hGetAll' | 'hKeys' | 'hDel' | 'sMembers' | 'del'>
 
 export interface SchemaDeps {
   store: LogoutStore
@@ -36,10 +36,15 @@ export function createSchema({ store, keys, keygrip, onError }: SchemaDeps): Gra
   /**
    * Ends the session the request names, and clears the cookie whatever happens.
    *
-   * The refresh half comes from the signed cookie: `logoutSession` ends the access half the refresh hash records, the presented
-   * access token, the refresh hash and the index field, in the order qpanel-common prescribes. Without a usable cookie only the
-   * presented access token can go (`keys.session` builds its key; the digest is the whole key), and the refresh session lives
-   * until its own cap with no cookie left to present it.
+   * With a usable cookie the refresh half comes from the signed cookie: `logoutSession` ends the access half the refresh hash
+   * records, the presented access token, the refresh hash and the index field, in the order qpanel-common prescribes. Without one,
+   * `logoutAccessSession` ends the whole login from the access token alone: the access hash names its login family, and the family
+   * set names every access and refresh session of it, every rotation included (one `hGetAll`, one single-key `del` per member, the
+   * family key, the access key last). The account index is left to its own TTLs.
+   *
+   * ⚠️ **An access hash minted by qpanel-common 0.1.0 has no `familyId`**: `logoutAccessSession` ends only that hash, and the
+   * refresh session it belongs to lives until its cap. Such a hash expires within 90 minutes of its login, so the gap closes by
+   * itself; `logoutAll` ends the rest.
    *
    * ⚠️ **The clear is in a `finally`**: a Redis error half-way must not leave a live `refresh_token` cookie in a browser that was
    * told to log out. The error still reaches the caller, as a generic 500.
@@ -50,7 +55,7 @@ export function createSchema({ store, keys, keygrip, onError }: SchemaDeps): Gra
     try {
       const prefixedRefreshToken = readRefreshToken(ctx, keygrip)
 
-      if (prefixedRefreshToken === undefined) await store.del(keys.session(prefixedAccessToken))
+      if (prefixedRefreshToken === undefined) await logoutAccessSession(store, keys, prefixedAccessToken)
       else await logoutSession(store, keys, { prefixedRefreshToken, prefixedAccessToken })
     } finally {
       clearRefreshCookie(ctx)

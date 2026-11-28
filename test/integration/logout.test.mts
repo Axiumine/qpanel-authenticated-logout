@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
+import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { resolveRefreshSession, rotateSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
 import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -93,14 +95,49 @@ describe('the real cluster, through qpanel-common sessions', () => {
     expect(Object.keys(await run.cluster.hGetAll(svc.keys.sessionIndex(ADMIN_ID)))).toHaveLength(0)
   })
 
-  it('ends only the access half when no cookie comes with the request', async () => {
+  it('ends the whole login when no cookie comes with the request: the refresh token is unusable, and another login is untouched', async () => {
     const tokens = await svc.login()
+    const other = await svc.login()
+    const familyId = (await run.cluster.hGetAll(accessKey(tokens))).familyId ?? ''
     const reply = await svc.call(LOGOUT, { access: tokens.accessToken })
 
+    expect(familyId).not.toBe('')
     expect(reply.body).toEqual({ data: { logout: true } })
     expect(reply.setCookies).toHaveLength(2)
+    expect(svc.errors).toEqual([])
     expect(await alive(accessKey(tokens))).toBe(false)
-    expect(await alive(refreshKey(tokens))).toBe(true)
+    expect(await alive(refreshKey(tokens))).toBe(false)
+    expect(await alive(svc.keys.family(familyId))).toBe(false)
+    expect(await alive(accessKey(other))).toBe(true)
+    expect(await alive(refreshKey(other))).toBe(true)
+    await expect(
+      resolveRefreshSession(run.cluster as unknown as SessionStore, svc.keys, {
+        refreshToken: `refresh:${tokens.refreshToken}`,
+        readClaims: () => Promise.resolve({ email: 'admin@example.com' })
+      })
+    ).rejects.toBeInstanceOf(RefreshRefusedError)
+  })
+
+  it('ends the refresh session of a rotated login too, from the access token of its last rotation', async () => {
+    const store = run.cluster as unknown as SessionStore
+    const first = await svc.login()
+    const resolved = await resolveRefreshSession(store, svc.keys, {
+      refreshToken: `refresh:${first.refreshToken}`,
+      readClaims: () => Promise.resolve({ email: 'admin@example.com' })
+    })
+    const rotated = await rotateSession(store, svc.keys, {
+      session: resolved,
+      presentedAccessToken: `access:${first.accessToken}`
+    })
+
+    expect(await alive(refreshKey(rotated))).toBe(true)
+
+    const reply = await svc.call(LOGOUT, { access: rotated.accessToken })
+
+    expect(reply.body).toEqual({ data: { logout: true } })
+    expect(await alive(accessKey(rotated))).toBe(false)
+    expect(await alive(refreshKey(rotated))).toBe(false)
+    expect(await alive(refreshKey(first))).toBe(false)
   })
 
   it('answers the generic 401 for a token that is not a uuid, and reads nothing', async () => {
@@ -137,15 +174,19 @@ describe('the real cluster, through qpanel-common sessions', () => {
     expect(reply.body.errors?.[0]?.message).toBe('Invalid Token')
   })
 
-  it('ignores a cookie signed by keys that are not in the record', async () => {
+  it('ignores a cookie signed by keys that are not in the record: the login of the access token ends, no other', async () => {
     const tokens = await svc.login()
+    const other = await svc.login()
     const stranger = await startTestService({ store: run.cluster as unknown as SessionStore, prefix: run.fresh() })
 
     try {
-      const reply = await svc.call(LOGOUT, { access: tokens.accessToken, cookie: stranger.cookieFor(tokens.refreshToken) })
+      const reply = await svc.call(LOGOUT, { access: tokens.accessToken, cookie: stranger.cookieFor(other.refreshToken) })
 
       expect(reply.body).toEqual({ data: { logout: true } })
-      expect(await alive(refreshKey(tokens))).toBe(true)
+      expect(await alive(accessKey(tokens))).toBe(false)
+      expect(await alive(refreshKey(tokens))).toBe(false)
+      expect(await alive(accessKey(other))).toBe(true)
+      expect(await alive(refreshKey(other))).toBe(true)
     } finally {
       await stranger.close()
     }

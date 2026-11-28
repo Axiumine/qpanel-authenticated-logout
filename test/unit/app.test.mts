@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { resolveRefreshSession, rotateSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BODY_LIMIT, ENDPOINT, HEALTH_PATH, healthResponse } from '../../src/app.mts'
@@ -215,29 +216,98 @@ describe('logout', () => {
     ['an unsigned cookie', 'refresh_token=11111111-1111-4111-8111-111111111111'],
     ['a cookie with a wrong signature', 'refresh_token=11111111-1111-4111-8111-111111111111; refresh_token.sig=AAAA'],
     ['an empty cookie', 'refresh_token=; refresh_token.sig=']
-  ])('ends only the access session when there is %s, and still clears the cookie', async (_label, cookie) => {
+  ])('ends the whole login from the access token when there is %s, and still clears the cookie', async (_label, cookie) => {
     const tokens = await svc.login()
+    const other = await svc.login()
     const reply = await svc.call(LOGOUT, { access: tokens.accessToken, ...(cookie === undefined ? {} : { cookie }) })
 
     expect(reply.status).toBe(200)
     expect(reply.body).toEqual({ data: { logout: true } })
     expect(reply.setCookies).toHaveLength(2)
     expect(accessAlive(tokens)).toBe(false)
-    expect(refreshAlive(tokens)).toBe(true)
-    expect(store.calls.filter(([command]) => command === 'del')).toEqual([
-      ['del', svc.keys.session(`access:${tokens.accessToken}`)]
-    ])
+    expect(refreshAlive(tokens)).toBe(false)
+    expect(accessAlive(other)).toBe(true)
+    expect(refreshAlive(other)).toBe(true)
+    expect(svc.errors).toEqual([])
   })
 
-  it('does not end a refresh session by a signature made with another key', async () => {
+  it('walks the login family of the access token, one single-key del per member, the access key last', async () => {
     const tokens = await svc.login()
+    const accessKey = svc.keys.session(`access:${tokens.accessToken}`)
+    const refreshKey = svc.keys.session(`refresh:${tokens.refreshToken}`)
+    const familyId = store.hash(accessKey)?.familyId
+
+    expect(familyId).toBeDefined()
+
+    const before = store.calls.length
+
+    await svc.call(LOGOUT, { access: tokens.accessToken })
+
+    // The first hGetAll is the authentication's own read, the second is `logoutAccessSession`'s.
+    expect(store.calls.slice(before)).toEqual([
+      ['hGetAll', accessKey],
+      ['hGetAll', accessKey],
+      ['sMembers', svc.keys.family(familyId ?? '')],
+      ['del', accessKey],
+      ['del', refreshKey],
+      ['del', svc.keys.family(familyId ?? '')],
+      ['del', accessKey]
+    ])
+    expect(store.keys().filter((key) => key === svc.keys.family(familyId ?? ''))).toEqual([])
+  })
+
+  it('ends the access and the refresh session of every rotation of the login, with no cookie', async () => {
+    const tokens = await svc.login()
+    const resolved = await resolveRefreshSession(store, svc.keys, {
+      refreshToken: `refresh:${tokens.refreshToken}`,
+      readClaims: () => Promise.resolve({ email: 'admin@example.com' })
+    })
+    const rotated = await rotateSession(store, svc.keys, {
+      session: resolved,
+      presentedAccessToken: `access:${tokens.accessToken}`
+    })
+
+    expect(refreshAlive(rotated)).toBe(true)
+
+    const reply = await svc.call(LOGOUT, { access: rotated.accessToken })
+
+    expect(reply.body).toEqual({ data: { logout: true } })
+    expect(accessAlive(rotated)).toBe(false)
+    expect(refreshAlive(rotated)).toBe(false)
+    expect(refreshAlive(tokens)).toBe(false)
+    expect(svc.errors).toEqual([])
+  })
+
+  it('ends only the access hash of a login minted before qpanel-common 0.2.0, which names no family', async () => {
+    const tokens = await svc.login()
+    const accessKey = svc.keys.session(`access:${tokens.accessToken}`)
+
+    await store.hDel(accessKey, 'familyId')
+
+    const before = store.calls.length
+    const reply = await svc.call(LOGOUT, { access: tokens.accessToken })
+
+    expect(reply.body).toEqual({ data: { logout: true } })
+    expect(reply.setCookies).toHaveLength(2)
+    expect(accessAlive(tokens)).toBe(false)
+    expect(refreshAlive(tokens)).toBe(true)
+    expect(store.calls.slice(before).filter(([command]) => command === 'sMembers')).toEqual([])
+    expect(store.calls.slice(before).filter(([command]) => command === 'del')).toEqual([['del', accessKey]])
+  })
+
+  it('ignores a cookie signed with keys that are not in the record: it ends the login of the access token and no other', async () => {
+    const tokens = await svc.login()
+    const other = await svc.login()
     const forged = await startTestService()
 
     try {
-      const reply = await svc.call(LOGOUT, { access: tokens.accessToken, cookie: forged.cookieFor(tokens.refreshToken) })
+      const reply = await svc.call(LOGOUT, { access: tokens.accessToken, cookie: forged.cookieFor(other.refreshToken) })
 
       expect(reply.body).toEqual({ data: { logout: true } })
-      expect(refreshAlive(tokens)).toBe(true)
+      expect(accessAlive(tokens)).toBe(false)
+      expect(refreshAlive(tokens)).toBe(false)
+      expect(accessAlive(other)).toBe(true)
+      expect(refreshAlive(other)).toBe(true)
     } finally {
       await forged.close()
     }
@@ -248,6 +318,20 @@ describe('logout', () => {
     const before = store.calls.length
 
     await svc.call(LOGOUT, { access: tokens.accessToken, cookie: svc.cookieFor(tokens.refreshToken) })
+
+    for (const [command, ...args] of store.calls.slice(before)) {
+      if (command === 'del') expect(args).toHaveLength(1)
+      expect(typeof args[0]).toBe('string')
+    }
+  })
+
+  it('never issues a command on more than one key when there is no cookie either', async () => {
+    const tokens = await svc.login()
+    const before = store.calls.length
+
+    await svc.call(LOGOUT, { access: tokens.accessToken })
+
+    expect(store.calls.length).toBeGreaterThan(before)
 
     for (const [command, ...args] of store.calls.slice(before)) {
       if (command === 'del') expect(args).toHaveLength(1)
@@ -272,7 +356,7 @@ describe('logout', () => {
     expect((svc.errors[0] as Error).message).toBe('injected failure')
   })
 
-  it('answers a generic 500 for the delete of the access key when there is no cookie, and clears the cookie', async () => {
+  it('answers a generic 500 for the delete of a member of the family when there is no cookie, and clears the cookie', async () => {
     const tokens = await svc.login()
 
     store.failOn('del')
@@ -281,8 +365,24 @@ describe('logout', () => {
 
     expect(reply.status).toBe(500)
     expect(reply.body.errors?.[0]?.message).toBe('Internal Server Error')
+    expect(reply.text).not.toContain('injected failure')
     expect(reply.setCookies).toHaveLength(2)
     expect(svc.errors).toHaveLength(1)
+  })
+
+  it('answers a generic 500 when the family cannot be read, ends nothing, and clears the cookie', async () => {
+    const tokens = await svc.login()
+
+    store.failOn('sMembers')
+
+    const reply = await svc.call(LOGOUT, { access: tokens.accessToken })
+
+    expect(reply.status).toBe(500)
+    expect(reply.body.errors?.[0]?.message).toBe('Internal Server Error')
+    expect(reply.setCookies).toHaveLength(2)
+    expect(svc.errors).toHaveLength(1)
+    expect(accessAlive(tokens)).toBe(true)
+    expect(refreshAlive(tokens)).toBe(true)
   })
 
   it('answers a generic 500 when Redis fails while the session is read, before any operation runs', async () => {

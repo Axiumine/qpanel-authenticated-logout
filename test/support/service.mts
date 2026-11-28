@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto'
 
-import { readKek, readKeygrip, rotateKeygrip, seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import {
+  KEYGRIP_ALGORITHM,
+  readKek,
+  readKeygrip,
+  rotateKeygrip,
+  seedKeygrip
+} from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import { createSession, type SessionTokens } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
 import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
@@ -10,8 +17,8 @@ import { type Config, readConfig } from '../../src/config.mts'
 import { type Service, startService } from '../../src/service.mts'
 import { FakeStore } from './fakeStore.mts'
 
-/** The admin every test session belongs to. The id is a string, as in `session.adminId`. */
-export const ADMIN_ID = '1'
+/** The admin every test session belongs to: qpanel-common's `ADMIN_ID`, a string as in `session.adminId`. */
+export { ADMIN_ID }
 
 /** What a GraphQL response carries, as far as these tests read it. */
 export interface GraphQLReply {
@@ -137,7 +144,7 @@ export async function startTestService(options: TestServiceOptions = {}): Promis
 
       if (material === undefined) throw new Error(`the record has no key at ${String(index)}`)
 
-      return `refresh_token=${refreshToken}; refresh_token.sig=${new Keygrip([material], 'sha512').sign(`refresh_token=${refreshToken}`)}`
+      return `refresh_token=${refreshToken}; refresh_token.sig=${new Keygrip([material], KEYGRIP_ALGORITHM).sign(`refresh_token=${refreshToken}`)}`
     },
     login: (rememberMe = false) =>
       createSession(store, keys, { adminId: ADMIN_ID, claims: { email: 'admin@example.com' }, rememberMe }),
