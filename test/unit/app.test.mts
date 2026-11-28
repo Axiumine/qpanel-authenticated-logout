@@ -49,6 +49,24 @@ describe('constants', () => {
   })
 })
 
+// src/index.mts owns the signals. Apollo's own handlers (installed unless NODE_ENV is `test`) would stop the server a second
+// time behind its back, a stop that never answers, and then raise the signal again.
+describe('process signals', () => {
+  it.each(['SIGINT', 'SIGTERM'] as const)('leaves %s to the entry point', async (signal) => {
+    vi.stubEnv('NODE_ENV', 'development')
+
+    const before = process.listenerCount(signal)
+    const service = await startTestService()
+
+    try {
+      expect(process.listenerCount(signal)).toBe(before)
+    } finally {
+      await service.close()
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
 describe('health and routing', () => {
   it('answers GET /health with no token and touches no datastore', async () => {
     const before = store.calls.length

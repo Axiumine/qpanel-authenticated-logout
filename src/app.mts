@@ -112,7 +112,10 @@ export async function createApp(deps: AppDeps) {
     plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
     csrfPrevention: true,
     introspection: !production,
-    includeStacktraceInErrorResponses: false
+    includeStacktraceInErrorResponses: false,
+    // The process lifecycle is src/index.mts's: Apollo's own SIGINT/SIGTERM handlers would stop the server a second time behind
+    // its back (a stop that never answers, so Redis is never closed) and then raise the signal again.
+    stopOnTerminationSignals: false
   })
 
   await apolloServer.start()
