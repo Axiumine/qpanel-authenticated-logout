@@ -70,6 +70,8 @@ export interface TestServiceOptions {
   production?: boolean
   /** How many times the Keygrip record is rotated before the service boots: the key at index 1 is the one a cookie signed before the rotation carries. */
   rotations?: number
+  /** Receives the original of an unexpected error instead of `errors`. */
+  onError?: (error: unknown) => void
 }
 
 let counter = 0
@@ -127,9 +129,11 @@ export async function startTestService(options: TestServiceOptions = {}): Promis
   const service = await startService({
     config,
     store,
-    onError: (error) => {
-      errors.push(error)
-    }
+    onError:
+      options.onError ??
+      ((error) => {
+        errors.push(error)
+      })
   })
   const url = `http://127.0.0.1:${String(service.port)}`
 

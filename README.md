@@ -61,7 +61,7 @@ object. The Keygrip keys come from the wrapped record in Redis (`<REDIS_KEY>keyg
 Any other method on `/logout` is `405` with `Allow: POST`; `csrfPrevention` refuses a request a browser could send with no
 preflight (`text/plain`, a form). Introspection is on outside production. Errors are `{ "message", "description" }` or a GraphQL
 error with the same texts, and **nothing of an unexpected error reaches the response**: a Redis error is a generic `500`, the
-original goes to stderr as one line (name and message, no stack, no cause). `401` is the same for a missing, malformed or
+original goes to stderr as one line (name and message, no stack, no cause), and to Sentry when it is configured. `401` is the same for a missing, malformed or
 non-uuid token.
 
 ## Environment
@@ -78,9 +78,17 @@ own env file, in that order; a value that is already set always wins. `env.examp
 | `REDIS_USERNAME` `REDIS_PASSWORD` | the ACL user of the environment, e.g. `qpanel_dev` |
 | `REDIS_KEY` | its prefix with the colon, e.g. `qpanel_dev:` |
 | `KEYGRIP_KEK` | base64 of 32 bytes: unwraps the Keygrip keys |
-| `DSN` | reserved, not read |
+| `DSN` | optional: the Sentry DSN. Empty or absent, Sentry is not initialised and nothing is sent |
 
 A missing variable stops the process at boot and names the variable, never a value.
+
+## Error reporting
+
+Every unexpected error (a masked `500`, a shutdown that failed, an uncaught exception or rejection, a boot that failed) goes through
+`src/report.mts`: one line on stderr and, with a `DSN`, the error to Sentry. A refusal (a `4xx`) is never sent. The options and the
+scrubber are qpanel-common's (`observability/sentry`): the service adds no tag, extra or request data, and tokens and connection
+credentials are removed from what an error says. koa-utils' Redis client reports its own connection errors through the same SDK.
+`NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the events still held.
 
 ## Run
 

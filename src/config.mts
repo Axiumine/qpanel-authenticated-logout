@@ -2,8 +2,8 @@ import { readKek } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 
 /**
- * What the service reads from the process environment, and nothing else. `DSN` (Sentry) is not here on purpose: this service
- * does not report to Sentry yet, so a missing one must not stop it from serving, and a present one is not read.
+ * What the service must find in the process environment. `DSN` (Sentry) is not here on purpose: it is optional, so a missing one
+ * must not stop the service, and `src/report.mts` reads it before this check runs.
  *
  * The Redis variables are the ones `@axiumine/koa-utils`' client reads when its module loads (it builds the cluster client from
  * them at import time), so `src/index.mts` checks them before it imports that module.
