@@ -1,4 +1,10 @@
+import { type ExecException, execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 import * as Sentry from '@sentry/node'
 import { scrubSentryEvent } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
@@ -136,8 +142,20 @@ describe('stop, crash and bootFailed', () => {
 
     await reporter.crash(error)
 
-    expect(done).toEqual([`${PREFIX} Error: boom`, 'capture', 'flush 2000', 'exit 1'])
+    expect(done).toEqual([`${PREFIX} uncaught: Error`, 'capture', 'flush 2000', 'exit 1'])
     expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(error)
+  })
+
+  it.each<[string, unknown, string]>([
+    ['a code', Object.assign(new RangeError('made-up text'), { code: 'ERR_MADE_UP' }), 'RangeError (ERR_MADE_UP)'],
+    ['a code that is not text', Object.assign(new RangeError('made-up text'), { code: 7 }), 'RangeError'],
+    ['no Error at all', 'made-up text', 'a value that is not an Error was thrown']
+  ])('logs the name and the code alone of a crash with %s', async (_label, error, said) => {
+    const { reporter, done } = fakeReporter()
+
+    await reporter.crash(error)
+
+    expect(done[0]).toBe(`${PREFIX} uncaught: ${said}`)
   })
 
   it('says that the service could not start, reports why, flushes and exits 1', async () => {
@@ -148,6 +166,82 @@ describe('stop, crash and bootFailed', () => {
 
     expect(done).toEqual(['fatal: the service could not start. Error: boom', 'capture', 'flush 2000', 'exit 1'])
     expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(error)
+  })
+})
+
+describe('watch', () => {
+  it.each(['unhandledRejection', 'uncaughtException'])('crashes on %s', async (event) => {
+    const { reporter, sentry, done } = fakeReporter()
+    const emitter = new EventEmitter()
+    const error = new Error('boom')
+
+    reporter.watch(emitter)
+    emitter.emit(event, error, 'the second argument Node adds')
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(done).toEqual([`${PREFIX} uncaught: Error`, 'capture', 'flush 2000', 'exit 1'])
+    expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(error)
+  })
+})
+
+// A process of its own, wired as src/index.mts is (test/support/crashChild.mts), so that what answers is Node, the service and the
+// SDK's own handlers together. Its events go to a collector on the loopback.
+describe('an error nothing caught, in a process of its own', () => {
+  const CHILD = fileURLToPath(new URL('../support/crashChild.mts', import.meta.url))
+  const received: string[] = []
+  const collector = createServer((request, response) => {
+    let body = ''
+
+    request
+      .setEncoding('utf8')
+      .on('data', (chunk: string) => {
+        body += chunk
+      })
+      .on('end', () => {
+        received.push(body)
+        response.end('{}')
+      })
+  })
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => collector.listen(0, '127.0.0.1', resolve))
+  })
+
+  afterAll(() => {
+    collector.close()
+  })
+
+  /** Runs the child, which must end badly, and answers how. */
+  const run = (failure: string, env: NodeJS.ProcessEnv) =>
+    promisify(execFile)(process.execPath, ['--no-deprecation', CHILD, failure], { env, timeout: 20_000 }).then(
+      () => {
+        throw new Error('the child ended with exit 0')
+      },
+      (error: unknown) => {
+        const { code, stdout, stderr } = error as ExecException
+
+        return { code, stdout, stderr }
+      }
+    )
+
+  it.each([
+    ['rejection', 'without', 0],
+    ['exception', 'without', 0],
+    ['rejection', 'with', 1],
+    ['exception', 'with', 1]
+  ])('ends it with exit 1 and one line (%s, %s a DSN)', async (failure, dsn, events) => {
+    const { port } = collector.address() as AddressInfo
+
+    received.length = 0
+
+    const ended = await run(failure, {
+      NODE_ENV: 'test',
+      ...(dsn === 'with' ? { DSN: `http://public@127.0.0.1:${String(port)}/1` } : {})
+    })
+
+    expect(ended).toEqual({ code: 1, stdout: '', stderr: `${PREFIX} uncaught: TypeError (ERR_MADE_UP)\n` })
+    // The event left before the process did.
+    expect(received.join('\n').split('{"type":"event"')).toHaveLength(events + 1)
   })
 })
 

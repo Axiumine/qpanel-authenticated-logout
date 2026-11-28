@@ -18,12 +18,8 @@ const reporter = createReporter({
   exit: (code) => process.exit(code)
 })
 
-process.on('unhandledRejection', (reason) => {
-  void reporter.crash(reason)
-})
-process.on('uncaughtException', (error) => {
-  void reporter.crash(error)
-})
+// Before anything that can fail: what nothing catches ends the process the same way, with Sentry on or off.
+reporter.watch(process)
 
 // The shell did not export everything (no direnv, no systemd unit): fill in from the env files, before anything reads the
 // variables. koa-utils builds its Redis client when its module loads, which is why that module is imported only below.

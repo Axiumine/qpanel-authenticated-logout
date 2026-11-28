@@ -90,6 +90,10 @@ scrubber are qpanel-common's (`observability/sentry`): the service adds no tag, 
 credentials are removed from what an error says. koa-utils' Redis client reports its own connection errors through the same SDK.
 `NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the events still held.
 
+An error nothing caught (a rejection or an exception) ends the process with exit 1, with a `DSN` or without: one line holding its
+name and its code, never its message or stack, then the flush. `reporter.watch(process)` does it, and the SDK's own handlers print
+nothing.
+
 ## Run
 
 ```

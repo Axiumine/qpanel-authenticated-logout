@@ -1,3 +1,5 @@
+import type { EventEmitter } from 'node:events'
+
 import type * as Sentry from '@sentry/node'
 import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
 
@@ -25,15 +27,31 @@ export interface Reporter {
   report: (error: unknown) => void
   /** Ends the process with `code`, after the events still held had `FLUSH_TIMEOUT_MS` to leave. */
   stop: (code: number) => Promise<void>
-  /** An error nothing caught: reported, then exit 1. */
+  /**
+   * Takes over what nothing caught, on `emitter` (the process): an unhandled rejection and an uncaught exception go to `crash`,
+   * with a `DSN` or without. Call it before anything that can fail.
+   */
+  watch: (emitter: Pick<EventEmitter, 'on'>) => void
+  /** An error nothing caught: one line with its name and code, the error to Sentry, then exit 1. */
   crash: (error: unknown) => Promise<void>
   /** A boot that failed: its line, the error to Sentry, then exit 1. */
   bootFailed: (error: unknown) => Promise<void>
 }
 
+const NOT_AN_ERROR = 'a value that is not an Error was thrown'
+
 /** One line, no stack and no cause: what an error says is its name and its message, and nothing of what it was holding. */
 function describe(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : 'a value that is not an Error was thrown'
+  return error instanceof Error ? `${error.name}: ${error.message}` : NOT_AN_ERROR
+}
+
+/** What an error nothing caught says in the log: its name and its code. Where it came from is unknown, so its message may hold anything. */
+function nameAndCode(error: unknown): string {
+  if (!(error instanceof Error)) return NOT_AN_ERROR
+
+  const { code } = error as NodeJS.ErrnoException
+
+  return typeof code === 'string' ? `${error.name} (${code})` : error.name
 }
 
 /**
@@ -44,8 +62,9 @@ function describe(error: unknown): string {
  * qpanel-common's `beforeSend`, which `buildSentryOptions` wires. Without a DSN the SDK is never initialised, and its capture
  * and flush do nothing.
  *
- * ⚠️ **The SDK's own `unhandledRejection` handler is told to print nothing** (`mode: 'none'`): by default it writes the stack of
- * the rejection to stderr, which this service's log never holds.
+ * ⚠️ **`watch` is what ends the process on an error nothing caught, and the SDK's own handlers print nothing.** Its rejection
+ * handler is told `mode: 'none'` (by default it writes the stack to stderr) and its exception handler stays quiet because `watch`
+ * listens too. Without `watch`, a `DSN` would leave a rejection swallowed: the SDK listens, so Node no longer ends the process.
  */
 export function createReporter({ sentry, write, exit }: ReporterDeps): Reporter {
   const send = (line: string, error: unknown) => {
@@ -62,6 +81,11 @@ export function createReporter({ sentry, write, exit }: ReporterDeps): Reporter 
       exit(code)
     }
   }
+  const crash = (error: unknown) => {
+    send(`[qpanel-authenticated-logout] uncaught: ${nameAndCode(error)}`, error)
+
+    return stop(1)
+  }
 
   return {
     startSentry: (env) => {
@@ -75,11 +99,15 @@ export function createReporter({ sentry, write, exit }: ReporterDeps): Reporter 
     },
     report,
     stop,
-    crash: (error) => {
-      report(error)
+    watch: (emitter) => {
+      const onUncaught = (error: unknown) => {
+        void crash(error)
+      }
 
-      return stop(1)
+      emitter.on('unhandledRejection', onUncaught)
+      emitter.on('uncaughtException', onUncaught)
     },
+    crash,
     bootFailed: (error) => {
       send(`fatal: the service could not start. ${describe(error)}`, error)
 
