@@ -86,8 +86,10 @@ A missing variable stops the process at boot and names the variable, never a val
 
 Every unexpected error (a masked `500`, a shutdown that failed, an uncaught exception or rejection, a boot that failed) goes through
 `src/report.mts`: one line on stderr and, with a `DSN`, the error to Sentry. A refusal (a `4xx`) is never sent. The options and the
-scrubber are qpanel-common's (`observability/sentry`): the service adds no tag, extra or request data, and tokens and connection
-credentials are removed from what an error says. koa-utils' Redis client reports its own connection errors through the same SDK.
+scrubber are qpanel-common's (`observability/sentry`), and `src/report.mts` takes the text out of every error event first: **no
+exception message, message, extra or breadcrumb leaves the service**, only the class of the error, the stack frames and the runtime.
+The service adds no tag, extra or request data. koa-utils' Redis client reports its own connection errors through the same SDK, so
+they lose their text too.
 `NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the events still held.
 
 An error nothing caught (a rejection or an exception) ends the process with exit 1, with a `DSN` or without: one line holding its

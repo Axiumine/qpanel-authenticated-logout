@@ -18,7 +18,9 @@ reporter.startSentry(process.env)
 // What keeps the process up, as the server does: an error nobody acts on leaves it running until the test gives up.
 setInterval(() => undefined, 1000)
 
-const failure = Object.assign(new TypeError('made-up text that stays out of the log'), { code: 'ERR_MADE_UP' })
+const failure = Object.assign(new TypeError('the password Tr0ub4dor stays out of the log and of the event'), {
+  code: 'ERR_MADE_UP'
+})
 
 if (process.argv[2] === 'rejection') void Promise.reject(failure)
 else

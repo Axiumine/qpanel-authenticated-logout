@@ -10,7 +10,7 @@ import * as Sentry from '@sentry/node'
 import { scrubSentryEvent } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
 import { afterAll, beforeAll, describe, expect, it, type MockInstance, vi } from 'vitest'
 
-import { createReporter, FLUSH_TIMEOUT_MS, type SentryApi } from '../../src/report.mts'
+import { createReporter, FLUSH_TIMEOUT_MS, type SentryApi, WITHHELD, withholdText } from '../../src/report.mts'
 import { FakeStore } from '../support/fakeStore.mts'
 import { startTestService } from '../support/service.mts'
 
@@ -49,6 +49,55 @@ function fakeReporter(flush: () => Promise<boolean> = () => Promise.resolve(true
   return { reporter, sentry, exit, done }
 }
 
+/** An error event that says things in every place text can sit. */
+function talkativeEvent(): Sentry.ErrorEvent {
+  return {
+    type: undefined,
+    environment: 'staging',
+    message: 'Tr0ub4dor in a message',
+    logentry: { message: 'Tr0ub4dor in a log entry' },
+    extra: { __serialized__: { note: 'Tr0ub4dor in an object' } },
+    breadcrumbs: [{ message: 'Tr0ub4dor in a breadcrumb' }],
+    request: { url: 'https://host.test/x' },
+    user: { id: 'Tr0ub4dor' },
+    exception: {
+      values: [
+        { type: 'Error', value: 'Tr0ub4dor in the cause', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+        { type: 'TypeError', value: 'Tr0ub4dor in the error' }
+      ]
+    }
+  }
+}
+
+const SAID_NOTHING = {
+  type: undefined,
+  environment: 'staging',
+  exception: {
+    values: [
+      { type: 'Error', value: '[Filtered]', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+      { type: 'TypeError', value: '[Filtered]' }
+    ]
+  }
+}
+
+describe('withholdText', () => {
+  it('replaces every exception message and drops every other text, keeping the class and the frames', () => {
+    expect(WITHHELD).toBe('[Filtered]')
+    expect(withholdText(talkativeEvent())).toStrictEqual({
+      ...SAID_NOTHING,
+      request: { url: 'https://host.test/x' },
+      user: { id: 'Tr0ub4dor' }
+    })
+  })
+
+  it('adds no exception to an event without one, and leaves the event it was given alone', () => {
+    const event: Sentry.ErrorEvent = { type: undefined, message: 'text', level: 'error' }
+
+    expect(withholdText(event)).toStrictEqual({ type: undefined, level: 'error' })
+    expect(event.message).toBe('text')
+  })
+})
+
 describe('startSentry', () => {
   it.each([
     ['no DSN', {}],
@@ -75,12 +124,23 @@ describe('startSentry', () => {
         dsn: DSN,
         environment: 'staging',
         integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
-        beforeSend: scrubSentryEvent,
         beforeSendTransaction: scrubSentryEvent,
         enableLogs: false,
         enableMetrics: false
       })
     )
+  })
+})
+
+describe('what is sent', () => {
+  it('has its text withheld and is then scrubbed', () => {
+    const { reporter, sentry } = fakeReporter()
+
+    reporter.startSentry({ DSN, NODE_ENV: 'staging' })
+
+    const [[options]] = sentry.init.mock.calls as unknown as [[{ beforeSend: (event: Sentry.ErrorEvent) => unknown }]]
+
+    expect(options.beforeSend(talkativeEvent())).toStrictEqual(SAID_NOTHING)
   })
 })
 
@@ -240,8 +300,9 @@ describe('an error nothing caught, in a process of its own', () => {
     })
 
     expect(ended).toEqual({ code: 1, stdout: '', stderr: `${PREFIX} uncaught: TypeError (ERR_MADE_UP)\n` })
-    // The event left before the process did.
+    // The event left before the process did, and without a word of the error.
     expect(received.join('\n').split('{"type":"event"')).toHaveLength(events + 1)
+    expect(received.join('\n')).not.toContain('Tr0ub4dor')
   })
 })
 
@@ -315,7 +376,7 @@ describe('with the real SDK', () => {
     expect(lines).toEqual([`${PREFIX} Error: nobody receives this`])
   })
 
-  it('sends one scrubbed event for a masked 500, and none for a refusal', async () => {
+  it('sends one event for a masked 500, with none of its text, and none for a refusal', async () => {
     reporter.startSentry({ DSN, NODE_ENV: 'test' })
 
     const store = new FakeStore()
@@ -330,7 +391,7 @@ describe('with the real SDK', () => {
       expect((await service.call('mutation { logoutAll }', { access })).body.errors).toHaveLength(1)
       await expect(sentEvents()).resolves.toEqual([])
 
-      store.hGetAll = () => Promise.reject(new Error(`redis://app:fake-pw@cache.test:6379 refused refresh:${leaked}`))
+      store.hGetAll = () => Promise.reject(new Error(`the password Tr0ub4dor was refused for ${leaked}`))
 
       expect((await service.call('mutation { logout }', { access })).status).toBe(500)
     } finally {
@@ -341,8 +402,8 @@ describe('with the real SDK', () => {
     const sent = JSON.stringify(envelopes)
 
     expect(events).toHaveLength(1)
-    expect(sent).toContain('redis://[Filtered]@cache.test:6379 refused')
-    expect(sent).not.toContain('fake-pw')
+    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: WITHHELD }] } })
+    expect(sent).not.toContain('Tr0ub4dor')
     expect(sent).not.toContain(leaked)
     expect(sent).not.toContain(access)
   })
