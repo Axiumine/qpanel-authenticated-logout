@@ -40,6 +40,11 @@ included. Do not put the single `store.del(keys.session(prefixedAccessToken))` b
 ends only itself, and its refresh session lives until its cap; such a hash expires within 90 minutes, and `logoutAll` ends the rest.
 With a cookie, `logoutSession` still runs: the cookie, not the family, names the refresh half.
 
+⚠️ **Sentry gets no error text, and a process error is one line.** Unexpected errors go only through `src/report.mts` (one log line and,
+with a `DSN`, Sentry): no tag, no extra, nothing of the request. `withholdText` removes every text, the request and the user before
+qpanel-common's scrubber (`TODO(common)`), and transactions are dropped. `reporter.watch(process)` owns uncaught errors: one line with name
+and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps `stopOnTerminationSignals: false`.
+
 ⚠️ **The Keygrip keys are read once, at boot** (`readKeygrip`), and a service that cannot read the record does not start. The algorithm is
 qpanel-common's `KEYGRIP_ALGORITHM` (`session/keygrip`), the one every service signs with; `createKeygrip` is the one place here that uses it.
 
