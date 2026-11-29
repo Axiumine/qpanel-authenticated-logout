@@ -26,7 +26,7 @@ platform does not write. Semgrep rule `qpanel-no-raw-token-key` fails the build 
 ⚠️ **One command, one key.** The Redis is a cluster: no `DEL a b`, no `MULTI`, no Lua, no `SCAN` (the ACL has none). Semgrep rule
 `qpanel-single-key-redis-command`. The tests assert it on the command log.
 
-⚠️ **The cookie is cleared in a `finally`.** A Redis failure half-way must not leave a live `refresh_token` in a browser that asked to log
+⚠️ **The cookie is cleared whatever fails**: in a `finally`, and in `auth.mts` when the access session cannot be read before any operation runs. A Redis failure half-way must not leave a live `refresh_token` in a browser that asked to log
 out. `signed: true` is explicit because `refresh_token.sig` is the other half of what the browser holds.
 
 ⚠️ **Nothing of an unexpected error reaches a response.** Only a `GraphQLError` (koa-utils `throw*`) and a 4xx of a middleware may speak
@@ -38,7 +38,7 @@ names its login family (`familyId`, qpanel-common 0.2.0), and the family set nam
 included. Do not put the single `store.del(keys.session(prefixedAccessToken))` back, and do not scan Redis for the refresh session
 (no `SCAN`, and the family walk is the answer). The 0.1.0 caveat stays: an access hash minted before 0.2.0 has no `familyId`, so it
 ends only itself, and its refresh session lives until its cap; such a hash expires within 90 minutes, and `logoutAll` ends the rest.
-With a cookie, `logoutSession` still runs: the cookie, not the family, names the refresh half.
+With a cookie, `logoutSession` runs too: it ends the session the cookie names and that session's whole family, so an already rotated cookie ends its successor.
 
 ⚠️ **Sentry gets no error text, and a process error is one line.** Unexpected errors go only through `src/report.mts` (one log line and,
 with a `DSN`, Sentry): no tag, no extra, nothing of the request. `withholdText` removes every text, the request and the user before
