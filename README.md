@@ -122,3 +122,6 @@ interface, like the other services: nginx is the edge.
   the `REDIS_*` variables, loaded from the env files like the service does. In CI the cluster is a throwaway container.
 
 Never run `yarn test:mutation` by hand: `pre-push` and CI are its callers.
+
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
+trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
