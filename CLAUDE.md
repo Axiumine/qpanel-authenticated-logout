@@ -77,6 +77,10 @@ credential. Installs go through the owner's own `~/.yarnrc.yml`.
 ⚠️ **The Qodana gate needs `QODANA_TOKEN` in this repo's env file** (see `env.example`), and `AGPL-3.0-or-later` is in its `allowed`
 licences (qodana.yaml) because the workspace's packages carry it. `SKIP_QODANA=1` skips that gate only, and says so.
 
+⚠️ **A linked worktree needs no env file of its own** (parent ADR-029): when it has no `.env`, the hooks, `qodana.sh` and the tests
+read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a
+file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
+
 ## Version control
 
 Parent rules apply: never commit on `main`, branch `git switch -c <type>/<slug>`, commit with `<type>(<scope>): <subject>` (AI commits
