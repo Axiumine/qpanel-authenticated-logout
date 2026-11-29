@@ -268,6 +268,8 @@ describe('logout', () => {
       ['sMembers', svc.keys.family(familyId ?? '')],
       ['del', accessKey],
       ['del', refreshKey],
+      // Read again after the deletions, for what a rotation filed meanwhile.
+      ['sMembers', svc.keys.family(familyId ?? '')],
       ['del', svc.keys.family(familyId ?? '')],
       ['del', accessKey]
     ])
@@ -403,20 +405,53 @@ describe('logout', () => {
     expect(refreshAlive(tokens)).toBe(true)
   })
 
-  it('answers a generic 500 when Redis fails while the session is read, before any operation runs', async () => {
+  // The browser asked to end its session and no operation will run: the cookie goes all the same (the repo's rule: a Redis failure
+  // never leaves a live refresh cookie behind). The server half survives, and `refreshAlive` says so.
+  it.each([
+    ['logout', LOGOUT],
+    ['logoutAll', LOGOUT_ALL]
+  ])(
+    'answers a generic 500 to %s when Redis fails while the session is read, before any operation runs, and still clears the cookie',
+    async (_label, operation) => {
+      const tokens = await svc.login()
+      const printed = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+      store.failOn('hGetAll')
+
+      const reply = await svc.call(operation, { access: tokens.accessToken, cookie: svc.cookieFor(tokens.refreshToken) })
+
+      expect(reply.status).toBe(500)
+      expect(reply.body).toEqual({ message: 'Internal Server Error', description: 'Error reported to Dev Team.' })
+      expect(reply.setCookies).toHaveLength(2)
+      expect(cookieLine(reply.setCookies, 'refresh_token')).toMatch(/^refresh_token=; .*expires=Thu, 01 Jan 1970 00:00:00 GMT/)
+      expect(cookieLine(reply.setCookies, 'refresh_token.sig')).toMatch(/expires=Thu, 01 Jan 1970 00:00:00 GMT/)
+      expect(reply.text).not.toContain('injected failure')
+      expect(svc.errors).toHaveLength(1)
+      expect((svc.errors[0] as Error).message).toBe('injected failure')
+      expect(refreshAlive(tokens)).toBe(true)
+      // Koa prints the stack of an error nobody exposed, and the original of a Redis failure is not for a console: the app is silent.
+      expect(printed).not.toHaveBeenCalled()
+    }
+  )
+
+  // A cookie that was rotated elsewhere (another tab, or whoever copied it) names no live session: the login it belongs to ends.
+  it('ends the successor of a refresh cookie that was already rotated', async () => {
     const tokens = await svc.login()
-    const printed = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-
-    store.failOn('hGetAll')
-
+    const resolved = await resolveRefreshSession(store, svc.keys, {
+      refreshToken: `refresh:${tokens.refreshToken}`,
+      readClaims: () => Promise.resolve({ email: 'admin@example.com' })
+    })
+    const rotated = await rotateSession(store, svc.keys, {
+      session: resolved,
+      presentedAccessToken: `access:${tokens.accessToken}`
+    })
     const reply = await svc.call(LOGOUT, { access: tokens.accessToken, cookie: svc.cookieFor(tokens.refreshToken) })
 
-    expect(reply.status).toBe(500)
-    expect(reply.body).toEqual({ message: 'Internal Server Error', description: 'Error reported to Dev Team.' })
-    expect(svc.errors).toHaveLength(1)
-    expect(refreshAlive(tokens)).toBe(true)
-    // Koa prints the stack of an error nobody exposed, and the original of a Redis failure is not for a console: the app is silent.
-    expect(printed).not.toHaveBeenCalled()
+    expect(reply.body).toEqual({ data: { logout: true } })
+    expect(reply.setCookies).toHaveLength(2)
+    expect(accessAlive(rotated)).toBe(false)
+    expect(refreshAlive(rotated)).toBe(false)
+    expect(svc.errors).toEqual([])
   })
 })
 

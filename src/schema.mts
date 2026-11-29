@@ -37,7 +37,8 @@ export function createSchema({ store, keys, keygrip, onError }: SchemaDeps): Gra
    * Ends the session the request names, and clears the cookie whatever happens.
    *
    * With a usable cookie the refresh half comes from the signed cookie: `logoutSession` ends the access half the refresh hash
-   * records, the presented access token, the refresh hash and the index field, in the order qpanel-common prescribes. Without one,
+   * records, the presented access token, the refresh hash, the index field and every other key of that login's family, in the order
+   * qpanel-common prescribes, so a cookie already rotated elsewhere still ends its successor. Without one,
    * `logoutAccessSession` ends the whole login from the access token alone: the access hash names its login family, and the family
    * set names every access and refresh session of it, every rotation included (one `hGetAll`, one single-key `del` per member, the
    * family key, the access key last). The account index is left to its own TTLs.

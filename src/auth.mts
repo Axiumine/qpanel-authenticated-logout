@@ -5,6 +5,8 @@ import { ACCESS_TOKEN_PREFIX } from '@thedoctorweb_agency/qpanel-common/session/
 import { type AccessSession, readAccessSession, type SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import type { Middleware, ParameterizedContext } from 'koa'
 
+import { clearRefreshCookie } from './refreshCookie.mts'
+
 const BEARER = 'Bearer '
 
 /** What the request carried: the access token as sent, and the session behind it, or `undefined` when none is left. */
@@ -44,6 +46,9 @@ export function parseBearerAccessToken(authorization: string): string | undefine
  * still ends the refresh session the cookie names and clears the cookie, while `logoutAll` needs the admin the session names and
  * answers 498 (the client refreshes and tries again). A missing or malformed header is the one case no operation can serve, and it
  * answers the same 401 whatever was wrong with it, so a caller learns nothing about what a token should look like.
+ *
+ * ⚠️ **A session that cannot be read still clears the cookie.** The request ends here with a 500 and no resolver runs, so the
+ * `finally` of the operations never does: a browser that asked to log out would keep a live `refresh_token`.
  */
 export function authenticate(store: Pick<SessionStore, 'hGetAll'>, keys: Keyspace): Middleware<LogoutState> {
   return async (ctx, next) => {
@@ -51,7 +56,12 @@ export function authenticate(store: Pick<SessionStore, 'hGetAll'>, keys: Keyspac
 
     if (prefixedAccessToken === undefined) return throwUnauthorizedError()
 
-    ctx.state.access = { prefixedAccessToken, session: await readAccessSession(store, keys, prefixedAccessToken) }
+    const session = await readAccessSession(store, keys, prefixedAccessToken).catch((error: unknown) => {
+      clearRefreshCookie(ctx)
+      throw error
+    })
+
+    ctx.state.access = { prefixedAccessToken, session }
 
     await next()
   }

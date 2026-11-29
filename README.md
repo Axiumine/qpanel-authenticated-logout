@@ -21,7 +21,9 @@ never by hand) and runs one of three operations:
 
 Idempotent. With a usable cookie, the refresh half is found through the signed `refresh_token` cookie (`verifySignedRefreshToken`
 of koa-utils, against the Keygrip keys); `logoutSession` of qpanel-common then deletes the access half the refresh session names,
-the presented access token, the refresh session and its index field, in the order the library prescribes.
+the presented access token, the refresh session and its index field, and every other key of that login's family, in the order the
+library prescribes. A cookie that was already rotated (another tab, or whoever copied it) still ends the successor: the family is
+read from the token's tombstone.
 
 - **An access session that already expired** still answers `true`, still ends the refresh session the cookie names and still
   clears the cookie.
@@ -35,7 +37,8 @@ the presented access token, the refresh session and its index field, in the orde
 - **An access hash minted by qpanel-common 0.1.0 has no `familyId`.** Without a cookie, `logout` ends only that hash, and the refresh
   session it belongs to lives until its cap (1 or 30 days), unreachable since no cookie holds its token. Such a hash expires within
   90 minutes of its login, so the gap closes by itself; `logoutAll` ends the refresh session of such a login at once.
-- **The cookie is cleared even when Redis fails half-way** (a `finally`); the caller gets the generic 500.
+- **The cookie is cleared even when Redis fails half-way** (a `finally`), and when it fails on the first read, the access
+  session's, before any operation runs (for `logout` and `logoutAll` alike); the caller gets the generic 500.
 
 ### `logoutAll`
 
