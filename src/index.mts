@@ -1,11 +1,12 @@
 // The one entry point: `yarn start` and `yarn dev` run this file, which Node executes as it is (type stripping). Everything it
-// decides lives in the modules it calls, which are tested; what is left here is the wiring to the process (env files, the Redis
-// client of koa-utils, the Sentry SDK, signals and exit codes), and coverage-exempt.txt and stryker.config.mjs name it for that
-// reason.
+// decides lives in the modules it calls, which are tested; what is left here is the wiring to the process (env files, Infisical,
+// the Redis client of koa-utils, the Sentry SDK, signals and exit codes), and coverage-exempt.txt and stryker.config.mjs name
+// it for that reason.
 import * as Sentry from '@sentry/node'
 
 import { readConfig } from './config.mts'
 import { loadEnvFiles } from './env.mts'
+import { loadFromInfisical } from './infisical.mts'
 import { createReporter } from './report.mts'
 import { startService } from './service.mts'
 import { shutdown } from './shutdown.mts'
@@ -24,7 +25,11 @@ reporter.watch(process)
 // The shell did not export everything (no direnv, no systemd unit): fill in from the env files, before anything reads the
 // variables. koa-utils builds its Redis client when its module loads, which is why that module is imported only below.
 loadEnvFiles(process.cwd(), process.env)
-// Right after the env files, where `DSN` may come from, and before anything that can fail on its own.
+// Then Infisical, when its settings are there: it fills what is still unset. A load that fails ends the process here.
+await loadFromInfisical(process.env, fetch, (line) => {
+  console.info(line)
+}).catch(reporter.bootFailed)
+// Right after both, where `DSN` may come from, and before anything that can fail on its own.
 reporter.startSentry(process.env)
 
 try {

@@ -3,7 +3,8 @@ import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-commo
 
 /**
  * What the service must find in the process environment. `DSN` (Sentry) is not here on purpose: it is optional, so a missing one
- * must not stop the service, and `src/report.mts` reads it before this check runs.
+ * must not stop the service, and `src/report.mts` reads it before this check runs. Any of them may come from Infisical
+ * (`src/infisical.mts`), which fills the environment before then.
  *
  * The Redis variables are the ones `@axiumine/koa-utils`' client reads when its module loads (it builds the cluster client from
  * them at import time), so `src/index.mts` checks them before it imports that module.

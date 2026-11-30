@@ -85,6 +85,13 @@ own env file, in that order; a value that is already set always wins. `env.examp
 
 A missing variable stops the process at boot and names the variable, never a value.
 
+### Infisical
+
+With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/index.mts` then fills every variable above
+that is still unset, `NODE_ENV` excepted, from the folders `/shared` and `/qpanel-authenticated-logout` of the
+Infisical project (`INFISICAL_SECRET_PATHS` names others). What is already set wins, nothing else those folders hold reaches
+the process, and a load that fails stops the boot (`src/infisical.mts`, parent ADR-040). The tests never reach an Infisical.
+
 ## Error reporting
 
 Every unexpected error (a masked `500`, a shutdown that failed, an uncaught exception or rejection, a boot that failed) goes through
