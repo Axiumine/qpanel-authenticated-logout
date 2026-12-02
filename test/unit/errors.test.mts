@@ -101,7 +101,7 @@ describe('guarded', () => {
 
   it('reports any other error and answers the generic 500 in its place', async () => {
     const onError = vi.fn()
-    const original = new Error('ECONNRESET 192.168.100.201:6379')
+    const original = new Error('ECONNRESET 192.0.2.201:6379')
     const resolver = guarded(onError, () => Promise.reject(original))
     const error: unknown = await resolver().catch((caught: unknown) => caught)
 
