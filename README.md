@@ -3,7 +3,7 @@
 qPanel's logout service: Koa 3, Apollo Server 5, GraphQL over `POST`, port **4144**. It ends the admin's session and clears the
 refresh cookie. Redis only: a logout is a delete (ADR-006), so there is no PostgreSQL connection and no audit event.
 
-Read the workspace `CLAUDE.md` first (stack, git flow, secrets, CI) and this repo's `CLAUDE.md` for its traps.
+Read the workspace `CLAUDE.md` first (stack, git flow, secrets, CI) and `docs/traps.md` for this repo's traps.
 
 ## What it does
 
