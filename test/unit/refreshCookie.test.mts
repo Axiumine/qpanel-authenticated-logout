@@ -68,8 +68,6 @@ describe('clearRefreshCookie', () => {
     clearRefreshCookie(ctx)
 
     expect(REFRESH_COOKIE).toBe('refresh_token')
-    expect(calls).toEqual([
-      ['refresh_token', '', { httpOnly: true, sameSite: 'Strict', secure: false, expirationDate: 0, signed: true }]
-    ])
+    expect(calls).toEqual([['refresh_token', '', { httpOnly: true, sameSite: 'Strict', secure: false, signed: true }]])
   })
 })
