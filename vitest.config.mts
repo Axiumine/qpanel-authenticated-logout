@@ -27,7 +27,9 @@ export default defineConfig({
   // from another module or realm"). Plain Node resolves `main` and has one copy, so this exists under vitest only.
   resolve: { alias: [{ find: /^graphql$/, replacement: createRequire(import.meta.url).resolve('graphql') }] },
   test: {
-    include: ['test/**/*.test.mts'],
+    // The `.ts` files are the property-based tests (fast-check). The extension is the one OpenSSF Scorecard's Fuzzing check
+    // reads.
+    include: ['test/**/*.test.mts', 'test/property/**/*.property.test.ts'],
     testTimeout: 30000,
     hookTimeout: 30000,
     // `vitest.testNames.mts` caps how long a test's name may be: the mutation gate selects tests by name, and past a size it

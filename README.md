@@ -1,5 +1,7 @@
 # qpanel-authenticated-logout
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-authenticated-logout/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-authenticated-logout)
+
 qPanel's logout service: Koa 3, Apollo Server 5, GraphQL over `POST`, port **4144**. It ends the admin's session and clears the
 refresh cookie. Redis only: a logout is a delete (ADR-006), so there is no PostgreSQL connection and no audit event.
 
@@ -136,3 +138,11 @@ Never run `yarn test:mutation` by hand: `pre-push` and CI are its callers.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+
+## Security
+
+Report a vulnerability in private: see [`SECURITY.md`](./SECURITY.md).
+
+## License
+
+AGPL-3.0-or-later (parent ADR-047): the full text is in [`LICENSE`](./LICENSE).

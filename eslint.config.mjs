@@ -14,7 +14,7 @@ export default defineConfig(
   // Every .mts file: the sources, the migrations, the tests and the vitest configs, type-checked with the one
   // tsconfig.json. Prettier alone owns formatting (eslint-config-prettier is last in this file).
   {
-    files: ['**/*.mts'],
+    files: ['**/*.mts', 'test/property/**/*.ts'],
     extends: [js.configs.recommended, tseslint.configs.strictTypeChecked, tseslint.configs.stylisticTypeChecked],
     languageOptions: {
       globals: globals.node,

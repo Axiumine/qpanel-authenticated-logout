@@ -19,6 +19,7 @@ export default defineConfig({
   // from another module or realm"). Plain Node resolves `main` and has one copy, so this exists under vitest only.
   resolve: { alias: [{ find: /^graphql$/, replacement: createRequire(import.meta.url).resolve('graphql') }] },
   test: {
+    // `.mts` only: the property-based tests (test/property/*.ts) stay out, so that no random input decides whether a mutant dies.
     include: ['test/**/*.test.mts'],
     testTimeout: 30000,
     hookTimeout: 30000,

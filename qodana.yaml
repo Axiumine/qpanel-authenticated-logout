@@ -18,10 +18,10 @@ profile:
 image: jetbrains/qodana-js:2026.2
 
 # ── SCA: third-party license audit (Ultimate Plus) ────────────────────────────
-# Scans npm/Yarn deps and surfaces license conflicts as problems. qpanel-authenticated-logout is private and carries no
-# `license` field, which Qodana reads as PROPRIETARY-LICENSE; `keys` is that project license and `allowed`
-# the dependency licenses accepted against it. A key that matches no project makes the rule silently do
-# nothing, so keep the key and the package.json in step.
+# Scans npm/Yarn deps and surfaces license conflicts as problems. qpanel-authenticated-logout is AGPL-3.0-or-later
+# (parent ADR-047): `keys` is that project license, as `package.json` declares it, and `allowed` the dependency licenses
+# accepted against it besides the permissive ones. A key that matches no project makes the rule silently do nothing, so
+# keep the key and the package.json in step.
 #
 # MPL-2.0 covers lightningcss, which arrives only as `vitest -> vite -> lightningcss`. It is a build/test-
 # time devDependency: never imported by the sources, never present outside node_modules. MPL is per-file
@@ -29,11 +29,11 @@ image: jetbrains/qodana-js:2026.2
 #
 # AGPL-3.0-or-later covers @thedoctorweb_agency/qpanel-common, the workspace's own shared library, which declares that licence
 # from 0.1.0 on (its package.json and LICENSE), and @axiumine/koa-utils, which carries the same one. It is for that licence
-# only, not a general licence for copyleft dependencies. qpanel-authenticated-logout is private and never distributed.
+# only, not a general licence for copyleft dependencies.
 raiseLicenseProblems: true
 licenseRules:
-  - keys: ['PROPRIETARY-LICENSE']
-    allowed: ['PROPRIETARY-LICENSE', 'MPL-2.0', 'AGPL-3.0-or-later']
+  - keys: ['AGPL-3.0-or-later']
+    allowed: ['AGPL-3.0-or-later', 'MPL-2.0']
 
 # Vulnerable-dependency check (SCA) and taint/SAST run automatically as part of
 # the recommended profile on the Ultimate linter — no extra key required.

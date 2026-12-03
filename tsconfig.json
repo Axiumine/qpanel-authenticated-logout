@@ -19,5 +19,5 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.mts", "scripts/**/*.mts", "test/**/*.mts", "*.mts"]
+  "include": ["src/**/*.mts", "scripts/**/*.mts", "test/**/*.mts", "test/property/**/*.ts", "*.mts"]
 }
