@@ -1,7 +1,7 @@
 import type { EventEmitter } from 'node:events'
 
+import { buildSentryOptions } from '@axiumine/qpanel-common/observability/sentry'
 import type * as Sentry from '@sentry/node'
-import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
 
 /** How long a process about to exit waits for the Sentry events it still holds. */
 export const FLUSH_TIMEOUT_MS = 2000

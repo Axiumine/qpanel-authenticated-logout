@@ -1,5 +1,5 @@
-import { readKek } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { readKek } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
 
 /**
  * What the service must find in the process environment. `DSN` (Sentry) is not here on purpose: it is optional, so a missing one

@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import type http from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import { type KeygripReadStore, readKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { type KeygripReadStore, readKeygrip } from '@axiumine/qpanel-common/session/keygrip'
 
 import { type AppDeps, createApp, createKeygrip } from './app.mts'
 import type { Config } from './config.mts'

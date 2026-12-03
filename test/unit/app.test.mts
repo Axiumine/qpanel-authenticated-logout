@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { resolveRefreshSession, rotateSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
+import { resolveRefreshSession, rotateSession } from '@axiumine/qpanel-common/session/lifecycle'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BODY_LIMIT, ENDPOINT, HEALTH_PATH, healthResponse } from '../../src/app.mts'

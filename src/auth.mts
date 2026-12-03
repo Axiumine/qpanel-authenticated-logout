@@ -1,8 +1,8 @@
 import { throwUnauthorizedError } from '@axiumine/koa-utils/graphQL/throw/throwUnauthorizedError'
 import { isValidUuidV4 } from '@axiumine/koa-utils/lib/isValidUuidV4'
-import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { ACCESS_TOKEN_PREFIX } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
-import { type AccessSession, readAccessSession, type SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { ACCESS_TOKEN_PREFIX } from '@axiumine/qpanel-common/session/lifecycle'
+import { type AccessSession, readAccessSession, type SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import type { Middleware, ParameterizedContext } from 'koa'
 
 import { clearRefreshCookie } from './refreshCookie.mts'

@@ -1,8 +1,8 @@
 // Property-based tests of `/logout` as a stranger reaches it: the real service over the in-memory Redis of the unit tests,
 // with one live login that no request below holds the credentials of. Left out of the mutation run on purpose
 // (vitest.mutation.config.mts).
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import type { SessionTokens } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
+import type { SessionTokens } from '@axiumine/qpanel-common/session/lifecycle'
 import fc from 'fast-check'
 import Keygrip from 'keygrip'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

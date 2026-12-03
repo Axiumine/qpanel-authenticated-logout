@@ -1,7 +1,7 @@
 import { throwAccessTokenExpiredOrDeleted } from '@axiumine/koa-utils/graphQL/throw/throwAccessTokenExpiredOrDeleted'
-import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { logoutAccessSession, logoutSession, revokeAllSessions } from '@thedoctorweb_agency/qpanel-common/session/revoke'
-import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { logoutAccessSession, logoutSession, revokeAllSessions } from '@axiumine/qpanel-common/session/revoke'
+import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import { GraphQLBoolean, GraphQLNonNull, GraphQLObjectType, GraphQLSchema } from 'graphql'
 import type Keygrip from 'keygrip'
 

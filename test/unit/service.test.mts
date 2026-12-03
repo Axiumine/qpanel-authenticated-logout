@@ -1,7 +1,7 @@
 import { createServer } from 'node:net'
 
-import { seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { describe, expect, it } from 'vitest'
 
 import { createKeygrip } from '../../src/app.mts'

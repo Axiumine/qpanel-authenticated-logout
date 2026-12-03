@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import { resolveRefreshSession, rotateSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
-import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
+import { resolveRefreshSession, rotateSession } from '@axiumine/qpanel-common/session/lifecycle'
+import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { requireEnv } from '../support/env.mts'

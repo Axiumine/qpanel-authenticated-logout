@@ -1,4 +1,4 @@
-import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 
 /** One logged command: its name, then its arguments exactly as the caller passed them. */
 export type Call = [command: string, ...args: unknown[]]

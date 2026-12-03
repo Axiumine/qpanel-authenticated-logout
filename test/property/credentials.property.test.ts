@@ -1,6 +1,6 @@
 // Property-based tests of the two credentials a request carries, the `Authorization` header and the signed cookie. Left out
 // of the mutation run on purpose (vitest.mutation.config.mts).
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import fc from 'fast-check'
 import Keygrip from 'keygrip'
 import type { Context } from 'koa'

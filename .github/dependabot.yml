@@ -12,11 +12,9 @@
 # let pre-commit and pre-push run for real. Merge only after they pass. The hooks are the
 # authoritative layer; the green check is the second one.
 #
-# ⚠️ Dependabot runs on GitHub's own infrastructure unless the organisation setting moves it to
-# the self-hosted runners. qPanel needs that setting: no npm token lives on GitHub, ever, so
-# Dependabot can only resolve what npmjs.org serves publicly, and
-# @thedoctorweb_agency/qpanel-common — a private package — is not one of those. It is `ignore`d
-# below for that reason, and for the one in the comment next to it.
+# ⚠️ Dependabot runs on the owner's self-hosted runners, by organisation setting. No npm token lives
+# on GitHub, ever. @axiumine/qpanel-common is public and `ignore`d below all the same: its range
+# moves by hand, as the last step of its release.
 #
 # ⚠️ YAML forbids tabs.
 version: 2
@@ -44,11 +42,11 @@ updates:
           - 'patch'
     ignore:
       # ⚠️ Never auto-bumped. Moving a consumer's range onto a new
-      # @thedoctorweb_agency/qpanel-common is the last step of a release of that package, and it
+      # @axiumine/qpanel-common is the last step of a release of that package, and it
       # is deliberately hand-driven: the release cuts the version (bump, changelog, tag, staged
       # publish, owner approval), then each consumer moves. A bot PR arriving out of that order
       # would land the range move before — or instead of — the release it belongs to.
-      - dependency-name: '@thedoctorweb_agency/qpanel-common'
+      - dependency-name: '@axiumine/qpanel-common'
 
   - package-ecosystem: 'github-actions'
     directory: '/'

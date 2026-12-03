@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import Keygrip from 'keygrip'
 import type { Context } from 'koa'
 import { describe, expect, it } from 'vitest'

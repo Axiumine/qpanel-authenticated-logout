@@ -3,8 +3,8 @@
 #
 # ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
 # GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`. The runners never use the
-# LAN: they install straight from npmjs.org, and the read-only npm token that lets
-# Yarn fetch the private @thedoctorweb_agency/qpanel-* packages lives in the runner user's
+# LAN: they install straight from npmjs.org. This repository depends on public packages only;
+# the read-only npm token for qPanel's one private package lives in the runner user's
 # home Yarn config, on the runner host. Nothing about it is in this file, and this file
 # references no secret.
 #
@@ -147,7 +147,7 @@ jobs:
       # --immutable is the point: an install that may rewrite yarn.lock proves
       # nothing about the lockfile under review. A Yarn 4 lockfile carries no
       # registry URL, so nothing needs rewriting out of it and this resolves from
-      # npmjs.org with the runner's own read-only token for the private scope.
+      # npmjs.org.
       - name: Install dependencies
         if: steps.scaffold.outputs.present == 'true'
         run: yarn install --immutable

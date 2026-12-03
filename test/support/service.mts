@@ -1,16 +1,10 @@
 import { randomBytes } from 'node:crypto'
 
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import {
-  KEYGRIP_ALGORITHM,
-  readKek,
-  readKeygrip,
-  rotateKeygrip,
-  seedKeygrip
-} from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { createSession, type SessionTokens } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
-import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { KEYGRIP_ALGORITHM, readKek, readKeygrip, rotateKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createSession, type SessionTokens } from '@axiumine/qpanel-common/session/lifecycle'
+import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import Keygrip from 'keygrip'
 
 import { type Config, readConfig } from '../../src/config.mts'
