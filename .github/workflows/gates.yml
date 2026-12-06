@@ -3,10 +3,8 @@
 #
 # ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
 # GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`. The runners never use the
-# LAN: they install straight from npmjs.org. This repository depends on public packages only;
-# the read-only npm token for qPanel's one private package lives in the runner user's
-# home Yarn config, on the runner host. Nothing about it is in this file, and this file
-# references no secret.
+# LAN: they install straight from npmjs.org, with no token: every qPanel package is public
+# (parent ADR-045, ADR-048). This file references no secret.
 #
 # ⚠️ The job id and name `gates` must not be renamed: a branch protection rule, the day
 # the plan allows one, refers to it by that exact string.
