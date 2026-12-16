@@ -98,9 +98,10 @@ that is still unset, `NODE_ENV` excepted, from the folders `/shared` and `/qpane
 project (`INFISICAL_SECRET_PATHS` names others). What is already set wins, nothing else those folders hold reaches the
 process, and a load that fails stops the boot (`src/infisical.mts`, parent ADR-040).
 
-The tests and the Qodana gate ask Infisical only for a value that neither the shell nor an env file holds: the test
-settings (`REDIS_*`) and `QODANA_TOKEN`, from the same two folders, which must both exist (`.githooks/gate-env.mjs`,
-parent ADR-041). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
+The tests ask Infisical only for a value that neither the shell nor an env file holds (the test settings,
+`REDIS_*`); the Qodana gate takes `QODANA_TOKEN` from Infisical alone, whatever the shell or an env file
+holds. Both read the same two folders, which must both exist, with the official SDK, `@infisical/sdk`
+(`.githooks/gate-env.mjs`, parent ADR-055). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
 
 ## Error reporting
 
