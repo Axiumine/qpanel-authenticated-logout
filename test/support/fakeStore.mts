@@ -43,6 +43,14 @@ export class FakeStore implements SessionStore {
     return [...this.hashes.keys(), ...this.sets.keys()].sort()
   }
 
+  /**
+   * Writes a hash directly, replacing what the key held, and logs nothing: a session as a service wrote it (`seedSealed`), or as someone
+   * with the Redis password could (no signature, another key's signature). It takes no TTL: the store knows nothing of them.
+   */
+  seedHash(key: string, value: Record<string, string>): void {
+    this.hashes.set(key, new Map(Object.entries(value)))
+  }
+
   hSet(key: string, value: Record<string, string>): Promise<number> {
     return this.run('hSet', [key, value], () => {
       for (const text of Object.values(value)) {

@@ -1,7 +1,6 @@
 import { createServer } from 'node:net'
 
 import { seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
-import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { describe, expect, it } from 'vitest'
 
 import { createKeygrip } from '../../src/app.mts'
@@ -22,6 +21,34 @@ describe('startService', () => {
     await expect(fetch(`http://127.0.0.1:${String(port)}/health`)).rejects.toThrow()
   })
 
+  // 127.0.0.2 is another loopback address: a socket bound to 127.0.0.1 refuses it, one bound to every interface answers.
+  it('listens on 127.0.0.1 only, unless HOST says otherwise', async () => {
+    const svc = await startTestService()
+
+    try {
+      expect(svc.service.host).toBe('127.0.0.1')
+      expect((await get(svc.url, '/health')).status).toBe(200)
+      await expect(fetch(`http://127.0.0.2:${String(svc.service.port)}/health`)).rejects.toThrow()
+    } finally {
+      await svc.close()
+    }
+  })
+
+  it('listens on the address HOST names', async () => {
+    const store = new FakeStore()
+    const prefix = uniquePrefix('host')
+    const config = { ...testConfig(prefix), host: '0.0.0.0' }
+    await seedKeygrip(store, config.keys, config.kek)
+    const service = await startService({ config, store, onError: () => undefined })
+
+    try {
+      expect(service.host).toBe('0.0.0.0')
+      expect((await get(`http://127.0.0.2:${String(service.port)}`, '/health')).status).toBe(200)
+    } finally {
+      await service.close()
+    }
+  })
+
   it('does not start without a Keygrip record, and says nothing of any key', async () => {
     const store = new FakeStore()
     const config = testConfig(uniquePrefix('norecord'))
@@ -40,7 +67,7 @@ describe('startService', () => {
     const store = new FakeStore()
     const prefix = uniquePrefix('blocked')
     const config = { ...testConfig(prefix), port: taken }
-    await seedKeygrip(store, createKeyspace(prefix), config.kek)
+    await seedKeygrip(store, config.keys, config.kek)
 
     try {
       await expect(startService({ config, store, onError: () => undefined })).rejects.toMatchObject({ code: 'EADDRINUSE' })

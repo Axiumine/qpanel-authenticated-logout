@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
+import { IncomingMessage, ServerResponse } from 'node:http'
+import { Socket } from 'node:net'
 
 import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import Keygrip from 'keygrip'
-import type { Context } from 'koa'
+import Koa, { type Context } from 'koa'
 import { describe, expect, it } from 'vitest'
 
 import { createKeygrip } from '../../src/app.mts'
-import { clearRefreshCookie, readRefreshToken, REFRESH_COOKIE } from '../../src/refreshCookie.mts'
+import { clearRefreshCookies, readRefreshToken, REFRESH_COOKIE, REFRESH_COOKIE_HOST } from '../../src/refreshCookie.mts'
 
 const MATERIAL = 'a-throwaway-signing-key'
 const keygrip = createKeygrip([MATERIAL])
@@ -60,14 +62,45 @@ describe('readRefreshToken', () => {
   })
 })
 
-describe('clearRefreshCookie', () => {
-  it('sets an empty, signed, expired cookie with the refresh service attributes', () => {
+describe('clearRefreshCookies', () => {
+  const OPTIONS = { httpOnly: true, sameSite: 'Strict', secure: false, signed: true, overwrite: true }
+  const cleared = (mode: 'off' | 'migrate' | 'host'): unknown[][] => {
     const calls: unknown[][] = []
     const ctx = { cookies: { set: (...args: unknown[]) => calls.push(args) } } as unknown as Context
 
-    clearRefreshCookie(ctx)
+    clearRefreshCookies(ctx, mode)
 
+    return calls
+  }
+
+  it('sets an empty, signed, expired cookie with the refresh service attributes, and replaces one it set before', () => {
     expect(REFRESH_COOKIE).toBe('refresh_token')
-    expect(calls).toEqual([['refresh_token', '', { httpOnly: true, sameSite: 'Strict', secure: false, signed: true }]])
+    expect(cleared('off')).toEqual([['refresh_token', '', OPTIONS]])
+  })
+
+  // A browser keeps whichever pair a past mode left: a logout removes both, the new name first.
+  it.each(['migrate', 'host'] as const)(
+    'clears the __Host- pair as well as the old one in mode %s, the new name first',
+    (mode) => {
+      expect(REFRESH_COOKIE_HOST).toBe('__Host-refresh_token')
+      expect(cleared(mode)).toEqual([
+        ['__Host-refresh_token', '', OPTIONS],
+        ['refresh_token', '', OPTIONS]
+      ])
+    }
+  )
+
+  it('clears the same cookie again and again without adding a header, because it overwrites', () => {
+    const app = new Koa()
+
+    app.keys = createKeygrip([MATERIAL])
+
+    const request = new IncomingMessage(new Socket())
+    const ctx = app.createContext(request, new ServerResponse(request))
+
+    for (let times = 0; times < 50; times += 1) clearRefreshCookies(ctx, 'host')
+
+    // Four lines in all: the two names and their two signatures, however many times the logout asked.
+    expect(ctx.response.get('Set-Cookie')).toHaveLength(4)
   })
 })

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { KEYGRIP_ALGORITHM, readKek, readKeygrip, rotateKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
-import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createKeyspace, type SigningKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { createSession, type SessionTokens } from '@axiumine/qpanel-common/session/lifecycle'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import Keygrip from 'keygrip'
@@ -10,6 +10,7 @@ import Keygrip from 'keygrip'
 import { type Config, readConfig } from '../../src/config.mts'
 import { type Service, startService } from '../../src/service.mts'
 import { FakeStore } from './fakeStore.mts'
+import { TEST_SIGNER, TEST_VERIFY_KEY } from './sessionKeys.mts'
 
 /** The admin every test session belongs to: qpanel-common's `ADMIN_ID`, a string as in `session.adminId`. */
 export { ADMIN_ID }
@@ -45,7 +46,11 @@ export interface TestService {
   service: Service
   url: string
   store: SessionStore
-  keys: Keyspace
+  /**
+   * The keys of the run, with the signer the tests write sessions with (`login`, `rotateSession`). The service itself is given the
+   * public key only (`SESSION_VERIFY_KEY`): it reads and ends sessions, it cannot write one.
+   */
+  keys: SigningKeyspace
   /** Everything `onError` received: what the service would have logged. */
   errors: unknown[]
   /** Signs a refresh cookie the way the refresh service does (SHA-512 Keygrip over the record's keys), with the key at `index`. */
@@ -62,6 +67,8 @@ export interface TestServiceOptions {
   /** The `REDIS_KEY` of the run. Default: a unique one under `qpanel_dev:test:`. */
   prefix?: string
   production?: boolean
+  /** `REFRESH_COOKIE_HOST_PREFIX` of the run: how the cookie is named, so which names a logout clears. Default: unset. */
+  cookieHostPrefix?: string
   /** How many times the Keygrip record is rotated before the service boots: the key at index 1 is the one a cookie signed before the rotation carries. */
   rotations?: number
   /** Receives the original of an unexpected error instead of `errors`. */
@@ -73,8 +80,9 @@ let counter = 0
 const KEYGRIP_RECORD_TTL_SECONDS = 3600
 
 /** A synthetic environment that `readConfig` accepts: nothing in it is read from this process, and nothing in it reaches a real datastore. */
-export function testEnv(prefix: string, kekText: string, nodeEnv = 'test'): NodeJS.ProcessEnv {
+export function testEnv(prefix: string, kekText: string, nodeEnv = 'test', cookieHostPrefix?: string): NodeJS.ProcessEnv {
   return {
+    ...(cookieHostPrefix === undefined ? {} : { REFRESH_COOKIE_HOST_PREFIX: cookieHostPrefix }),
     PORT: '0',
     NODE_ENV: nodeEnv,
     KEYGRIP_KEK: kekText,
@@ -87,7 +95,8 @@ export function testEnv(prefix: string, kekText: string, nodeEnv = 'test'): Node
     REDIS_DB3_PORT: '6379',
     REDIS_USERNAME: 'qpanel_dev',
     REDIS_PASSWORD: 'throwaway',
-    REDIS_KEY: prefix
+    REDIS_KEY: prefix,
+    SESSION_VERIFY_KEY: TEST_VERIFY_KEY
   }
 }
 
@@ -97,8 +106,13 @@ export function uniquePrefix(label: string): string {
 }
 
 /** A configuration for a throwaway KEK, made by `readConfig` from `testEnv`. */
-export function testConfig(prefix: string, kekText: string = randomBytes(32).toString('base64'), nodeEnv = 'test'): Config {
-  return readConfig(testEnv(prefix, kekText, nodeEnv))
+export function testConfig(
+  prefix: string,
+  kekText: string = randomBytes(32).toString('base64'),
+  nodeEnv = 'test',
+  cookieHostPrefix?: string
+): Config {
+  return readConfig(testEnv(prefix, kekText, nodeEnv, cookieHostPrefix))
 }
 
 /**
@@ -110,8 +124,8 @@ export async function startTestService(options: TestServiceOptions = {}): Promis
   const store = options.store ?? new FakeStore()
   const prefix = options.prefix ?? uniquePrefix('unit')
   const kekText = randomBytes(32).toString('base64')
-  const config = testConfig(prefix, kekText, options.production === true ? 'production' : 'test')
-  const keys = createKeyspace(prefix)
+  const config = testConfig(prefix, kekText, options.production === true ? 'production' : 'test', options.cookieHostPrefix)
+  const keys = createKeyspace(prefix, TEST_SIGNER)
   const errors: unknown[] = []
 
   await seedKeygrip(store, keys, readKek(kekText))

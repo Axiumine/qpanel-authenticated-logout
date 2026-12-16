@@ -4,8 +4,13 @@ import { GraphQLError } from 'graphql'
 import type Keygrip from 'keygrip'
 import type { Context } from 'koa'
 
+import type { RefreshCookieMode } from './config.mts'
+
 /** The cookie the refresh service sets at login and on every rotation; `setLoginCookies` of koa-utils writes it, and the signature goes in `refresh_token.sig`. */
 export const REFRESH_COOKIE = 'refresh_token'
+
+/** The same cookie under the `__Host-` prefix (`REFRESH_COOKIE_HOST_PREFIX` `true` or `migrate`), with `__Host-refresh_token.sig` for its signature. */
+export const REFRESH_COOKIE_HOST = '__Host-refresh_token'
 
 /**
  * The refresh token the request's signed cookie names, as `refresh:<uuid>`, or `undefined` when there is none to use: no cookie,
@@ -33,9 +38,20 @@ type CookieOptions = NonNullable<Parameters<Context['cookies']['set']>[2]>
  * (`refreshTokenOptions` of koa-utils: httpOnly, `SameSite=Strict`, path `/`; nginx rewrites `Secure`). A cookie is removed only by a
  * `Set-Cookie` that matches the name, path and domain of the one that was set, which is why the options are the same object.
  *
+ * - `off`: `refresh_token` and its signature.
+ * - `host` and `migrate`: `__Host-refresh_token` and its signature as well, first. A browser keeps whichever pair a past mode left,
+ *   and a logout must remove both (what `clearRefreshCookies` of koa-utils does, which that package does not export).
+ *
  * ⚠️ **`signed: true` is explicit.** Koa signs by default only when `app.keys` is set, and `refresh_token.sig` is half of what a
  * browser holds: clearing one and not the other would leave a signature cookie behind.
+ *
+ * ⚠️ **`overwrite: true` is explicit.** Without it every call adds a `Set-Cookie` line, and a request that clears the cookie
+ * again and again (an operation repeated under aliases) grows its response headers until the proxy refuses them (502).
  */
-export function clearRefreshCookie(ctx: Context): void {
-  ctx.cookies.set(REFRESH_COOKIE, '', { ...refreshTokenOptions, signed: true } as CookieOptions)
+export function clearRefreshCookies(ctx: Context, mode: RefreshCookieMode): void {
+  const options = { ...refreshTokenOptions, signed: true, overwrite: true } as CookieOptions
+
+  if (mode !== 'off') ctx.cookies.set(REFRESH_COOKIE_HOST, '', options)
+
+  ctx.cookies.set(REFRESH_COOKIE, '', options)
 }

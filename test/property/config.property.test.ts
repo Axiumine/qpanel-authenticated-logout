@@ -4,6 +4,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { type Config, readConfig, REQUIRED_ENV_VARS } from '../../src/config.mts'
+import { TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 // Long random hex, so that finding one in a message can only mean it was quoted.
 const secret = fc.stringMatching(/^[0-9a-f]{24}$/)
@@ -28,6 +29,7 @@ const environment = fc
     REDIS_IS_CLUSTER: '1',
     REDIS_KEY: 'qpanel_dev:',
     KEYGRIP_KEK: Buffer.alloc(32, 7).toString('base64'),
+    SESSION_VERIFY_KEY: TEST_VERIFY_KEY,
     ...changes
   }))
 

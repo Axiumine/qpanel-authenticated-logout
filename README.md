@@ -64,7 +64,8 @@ object. The Keygrip keys come from the wrapped record in Redis (`<REDIS_KEY>keyg
 | `GET /health` | none | `{ "status": "OK", "timestamp": "<ISO>" }`; touches no datastore |
 
 Any other method on `/logout` is `405` with `Allow: POST`; `csrfPrevention` refuses a request a browser could send with no
-preflight (`text/plain`, a form). Introspection is on outside production. Errors are `{ "message", "description" }` or a GraphQL
+preflight (`text/plain`, a form). Introspection is on only when `NODE_ENV` is `development` or `test`. An operation has **one root
+field** (an alias would run a logout again) and at most 100 selections. Errors are `{ "message", "description" }` or a GraphQL
 error with the same texts, and **nothing of an unexpected error reaches the response**: a Redis error is a generic `500`, the
 original goes to stderr as one line (name and message, no stack, no cause), and to Sentry when it is configured. `401` is the same for a missing, malformed or
 non-uuid token.
@@ -77,12 +78,15 @@ own env file, in that order; a value that is already set always wins. `env.examp
 | Variable | Meaning |
 |---|---|
 | `PORT` | `4144` |
-| `NODE_ENV` | `production` turns introspection off |
+| `HOST` | optional, the address to listen on: `127.0.0.1` by default, because nginx on the same host reaches it |
+| `NODE_ENV` | introspection is on only for `development` and `test`; any other value, or none, turns it off |
+| `REFRESH_COOKIE_HOST_PREFIX` | optional, as in the services that set the cookie: unset, empty or `false` is `refresh_token`, `true` is `__Host-refresh_token`, `migrate` both. A logout clears the names the mode may have left in a browser |
 | `REDIS_IS_CLUSTER` | must be `1` |
 | `REDIS_DB1_HOST` `REDIS_DB1_PORT`, `REDIS_DB2_*`, `REDIS_DB3_*` | the three cluster root nodes |
 | `REDIS_USERNAME` `REDIS_PASSWORD` | the ACL user of the environment, e.g. `qpanel_dev` |
 | `REDIS_KEY` | its prefix with the colon, e.g. `qpanel_dev:` |
 | `KEYGRIP_KEK` | base64 of 32 bytes: unwraps the Keygrip keys |
+| `SESSION_VERIFY_KEY` | the public key (base64 of 32 bytes) the sessions are checked with: this service only reads and ends sessions, it cannot write one (ADR-053). Not a secret |
 | `DSN` | optional: the Sentry DSN. Empty or absent, Sentry is not initialised and nothing is sent |
 
 A missing variable stops the process at boot and names the variable, never a value.

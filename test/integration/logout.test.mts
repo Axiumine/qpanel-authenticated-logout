@@ -167,6 +167,38 @@ describe('the real cluster, through qpanel-common sessions', () => {
     expect(await alive(svc.keys.sessionIndex(ADMIN_ID))).toBe(false)
   })
 
+  // S-01 (ADR-053): whoever has the Redis password can write a hash, and cannot sign one. The cluster has no signature check of its own, so
+  // this is the real round trip: `HSET` of what a session looks like, read back by the service with the public key.
+  it('takes a hash written by hand for no session: logout and logoutAll end nothing of the login it names', async () => {
+    const victim = await svc.login()
+    const familyId = (await run.cluster.hGetAll(accessKey(victim))).familyId ?? ''
+    const token = randomUUID()
+    const forged = svc.keys.session(`access:${token}`)
+
+    expect(familyId).not.toBe('')
+    await run.cluster.hSet(forged, { adminId: ADMIN_ID, email: 'admin@example.com', familyId })
+    // Every key of a run has a TTL, so a run that is killed leaves nothing behind for good.
+    await run.cluster.expire(forged, 60)
+
+    const all = await svc.call(LOGOUT_ALL, { access: token })
+
+    expect(all.status).toBe(498)
+    expect(all.body.errors?.[0]?.message).toBe('Invalid Token')
+    expect(await alive(accessKey(victim))).toBe(true)
+    expect(await alive(refreshKey(victim))).toBe(true)
+
+    const one = await svc.call(LOGOUT, { access: token })
+
+    expect(one.status).toBe(200)
+    expect(one.body).toEqual({ data: { logout: true } })
+    expect(one.setCookies).toHaveLength(2)
+    expect(await alive(accessKey(victim))).toBe(true)
+    expect(await alive(refreshKey(victim))).toBe(true)
+    expect(await run.cluster.sMembers(svc.keys.family(familyId))).toHaveLength(2)
+    expect(Object.keys(await run.cluster.hGetAll(svc.keys.sessionIndex(ADMIN_ID)))).toHaveLength(1)
+    expect(svc.errors).toEqual([])
+  })
+
   it('answers 498 to logoutAll for a token with no session', async () => {
     const reply = await svc.call(LOGOUT_ALL, { access: randomUUID() })
 

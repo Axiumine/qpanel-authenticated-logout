@@ -67,7 +67,10 @@ export interface Reporter {
 
 const NOT_AN_ERROR = 'a value that is not an Error was thrown'
 
-/** One line, no stack and no cause: what an error says is its name and its message, and nothing of what it was holding. */
+/**
+ * One line, no stack and no cause: what a service that could not start says is its name and its message (a configuration error
+ * names variables, and never a value).
+ */
 function describe(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : NOT_AN_ERROR
 }
@@ -99,7 +102,9 @@ export function createReporter({ sentry, write, exit }: ReporterDeps): Reporter 
     sentry.captureException(error)
   }
   const report = (error: unknown) => {
-    send(`[qpanel-authenticated-logout] ${describe(error)}`, error)
+    // The name and the code, never the message: where an unexpected error came from is unknown, and a driver's message can hold a key,
+    // an address or a value that was being deleted.
+    send(`[qpanel-authenticated-logout] ${nameAndCode(error)}`, error)
   }
   const stop = async (code: number) => {
     try {

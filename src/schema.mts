@@ -6,8 +6,9 @@ import { GraphQLBoolean, GraphQLNonNull, GraphQLObjectType, GraphQLSchema } from
 import type Keygrip from 'keygrip'
 
 import type { LogoutContext } from './auth.mts'
+import type { RefreshCookieMode } from './config.mts'
 import { guarded } from './errors.mts'
-import { clearRefreshCookie, readRefreshToken } from './refreshCookie.mts'
+import { clearRefreshCookies } from './refreshCookie.mts'
 
 /** The Redis commands the two operations use, and nothing else: every one of them on a single key. */
 export type LogoutStore = Pick<SessionStore, 'hGet' | 'hGetAll' | 'hKeys' | 'hDel' | 'sMembers' | 'del'>
@@ -15,8 +16,10 @@ export type LogoutStore = Pick<SessionStore, 'hGet' | 'hGetAll' | 'hKeys' | 'hDe
 export interface SchemaDeps {
   store: LogoutStore
   keys: Keyspace
-  /** Verifies the refresh cookie. The same keys sign the cookie that `clearRefreshCookie` expires. */
+  /** Verifies the refresh cookie (`authenticate`). The same keys sign the cookie that `clearRefreshCookies` expires. */
   keygrip: Keygrip
+  /** Which cookie names a logout clears: the mode the refresh service sets them in. */
+  refreshCookieMode: RefreshCookieMode
   /** Receives the original of an unexpected error. Nothing else gets to see it. */
   onError: (error: unknown) => void
 }
@@ -32,7 +35,7 @@ export interface SchemaDeps {
  * ⚠️ **No operation writes the audit log or PostgreSQL**: a logout is a Redis delete (ADR-006), and the service holds no database
  * connection at all.
  */
-export function createSchema({ store, keys, keygrip, onError }: SchemaDeps): GraphQLSchema {
+export function createSchema({ store, keys, refreshCookieMode, onError }: SchemaDeps): GraphQLSchema {
   /**
    * Ends the session the request names, and clears the cookie whatever happens.
    *
@@ -51,15 +54,13 @@ export function createSchema({ store, keys, keygrip, onError }: SchemaDeps): Gra
    * told to log out. The error still reaches the caller, as a generic 500.
    */
   async function logout(ctx: LogoutContext): Promise<boolean> {
-    const { prefixedAccessToken } = ctx.state.access
+    const { prefixedAccessToken, prefixedRefreshToken } = ctx.state.access
 
     try {
-      const prefixedRefreshToken = readRefreshToken(ctx, keygrip)
-
-      if (prefixedRefreshToken === undefined) await logoutAccessSession(store, keys, prefixedAccessToken)
-      else await logoutSession(store, keys, { prefixedRefreshToken, prefixedAccessToken })
+      if (prefixedRefreshToken !== undefined) await logoutSession(store, keys, { prefixedRefreshToken, prefixedAccessToken })
+      else if (prefixedAccessToken !== undefined) await logoutAccessSession(store, keys, prefixedAccessToken)
     } finally {
-      clearRefreshCookie(ctx)
+      clearRefreshCookies(ctx, refreshCookieMode)
     }
 
     return true
@@ -75,13 +76,13 @@ export function createSchema({ store, keys, keygrip, onError }: SchemaDeps): Gra
   async function logoutAll(ctx: LogoutContext): Promise<boolean> {
     const { prefixedAccessToken, session } = ctx.state.access
 
-    if (session === undefined) return throwAccessTokenExpiredOrDeleted()
+    if (prefixedAccessToken === undefined || session === undefined) return throwAccessTokenExpiredOrDeleted()
 
     try {
       await store.del(keys.session(prefixedAccessToken))
       await revokeAllSessions(store, keys, session.adminId)
     } finally {
-      clearRefreshCookie(ctx)
+      clearRefreshCookies(ctx, refreshCookieMode)
     }
 
     return true

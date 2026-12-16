@@ -44,7 +44,7 @@ try {
     throw error
   })
 
-  console.info(`Serving http://*:${String(service.port)}/logout for ${process.env.NODE_ENV ?? 'unknown'}.`)
+  console.info(`Serving http://${service.host}:${String(service.port)}/logout for ${process.env.NODE_ENV ?? 'unknown'}.`)
 
   let stopping = false
   const stop = (signal: string) => {

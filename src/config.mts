@@ -1,5 +1,6 @@
 import { readKek } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createSessionVerifier } from '@axiumine/qpanel-common/session/sessionSignature'
 
 /**
  * What the service must find in the process environment. `DSN` (Sentry) is not here on purpose: it is optional, so a missing one
@@ -21,14 +22,36 @@ export const REQUIRED_ENV_VARS = [
   'REDIS_DB3_PORT',
   'REDIS_USERNAME',
   'REDIS_PASSWORD',
-  'REDIS_KEY'
+  'REDIS_KEY',
+  'SESSION_VERIFY_KEY'
 ] as const
+
+/** Where it listens when `HOST` says nothing: only this machine, which is where nginx runs. */
+export const DEFAULT_HOST = '127.0.0.1'
+
+/**
+ * How the refresh cookie is named, as the services that set it have it (`REFRESH_COOKIE_HOST_PREFIX`): `off` is `refresh_token`,
+ * `host` is `__Host-refresh_token` (and the old name expired), `migrate` sets both. A logout clears the names the mode may have left
+ * in a browser.
+ */
+export type RefreshCookieMode = 'off' | 'migrate' | 'host'
+
+const COOKIE_MODES = new Map<string, RefreshCookieMode>([
+  ['', 'off'],
+  ['false', 'off'],
+  ['migrate', 'migrate'],
+  ['true', 'host']
+])
 
 export interface Config {
   /** The port to listen on. `0` asks the system for a free one (the tests). */
   port: number
-  /** `NODE_ENV` is `production`: no schema introspection. */
-  production: boolean
+  /** The address to listen on: `HOST`, loopback when it is empty. nginx, on the same host, is what reaches this service. */
+  host: string
+  /** `NODE_ENV` is `development` or `test`: schema introspection on. Any other value, or none, and it is off. */
+  introspection: boolean
+  /** `REFRESH_COOKIE_HOST_PREFIX`, read once at boot: which cookie names a logout clears. */
+  refreshCookieMode: RefreshCookieMode
   /** Every Redis key the service touches, built from `REDIS_KEY`. */
   keys: Keyspace
   /** The key that unwraps the Keygrip record, decoded from `KEYGRIP_KEK`. */
@@ -65,10 +88,18 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     throw new Error(`PORT must be a whole number from 0 to ${String(MAX_PORT)}.`)
   }
 
+  const refreshCookieMode = COOKIE_MODES.get(env.REFRESH_COOKIE_HOST_PREFIX ?? '')
+
+  if (refreshCookieMode === undefined) {
+    throw new Error("REFRESH_COOKIE_HOST_PREFIX must be unset, empty, 'false', 'migrate' or 'true'.")
+  }
+
   return {
     port,
-    production: env.NODE_ENV === 'production',
-    keys: createKeyspace(values.REDIS_KEY),
+    host: env.HOST === undefined || env.HOST === '' ? DEFAULT_HOST : env.HOST,
+    introspection: env.NODE_ENV === 'development' || env.NODE_ENV === 'test',
+    refreshCookieMode,
+    keys: createKeyspace(values.REDIS_KEY, createSessionVerifier(values.SESSION_VERIFY_KEY)),
     kek: readKek(values.KEYGRIP_KEK)
   }
 }

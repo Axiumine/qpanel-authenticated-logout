@@ -8,6 +8,8 @@ import { type AppDeps, createApp, createKeygrip } from './app.mts'
 import type { Config } from './config.mts'
 
 export interface Service {
+  /** The address the server listens on: `config.host`. */
+  host: string
   /** The port the server listens on: `config.port`, or the one the system chose for `0`. */
   port: number
   /** Stops Apollo and the HTTP server (in-flight requests finish), and releases the port. The Redis client is the caller's. */
@@ -21,9 +23,9 @@ export interface ServiceOptions {
   onError: (error: unknown) => void
 }
 
-/** Listens on `port`. `once` rejects on an `'error'` before `'listening'` (a port in use) and removes both of its listeners. */
-async function listen(server: http.Server, port: number): Promise<void> {
-  server.listen({ port })
+/** Listens on `host` and `port`. `once` rejects on an `'error'` before `'listening'` (a port in use) and removes both of its listeners. */
+async function listen(server: http.Server, port: number, host: string): Promise<void> {
+  server.listen({ port, host })
   await once(server, 'listening')
 }
 
@@ -39,17 +41,18 @@ export async function startService({ config, store, onError }: ServiceOptions): 
     store,
     keys: config.keys,
     keygrip: createKeygrip(record.keys.map((key) => key.material)),
-    production: config.production,
+    introspection: config.introspection,
+    refreshCookieMode: config.refreshCookieMode,
     onError
   })
 
   try {
-    await listen(httpServer, config.port)
+    await listen(httpServer, config.port, config.host)
   } catch (error) {
     await apolloServer.stop()
 
     throw error
   }
 
-  return { port: (httpServer.address() as AddressInfo).port, close: () => apolloServer.stop() }
+  return { host: config.host, port: (httpServer.address() as AddressInfo).port, close: () => apolloServer.stop() }
 }

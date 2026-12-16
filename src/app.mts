@@ -14,6 +14,7 @@ import bodyParser from 'koa-bodyparser'
 import { authenticate, type LogoutContext, type LogoutState } from './auth.mts'
 import { failureOf } from './errors.mts'
 import { createSchema, type SchemaDeps } from './schema.mts'
+import { singleRootField } from './singleRootField.mts'
 
 /** The GraphQL endpoint, and the only path that is not `/health`. */
 export const ENDPOINT = '/logout'
@@ -24,11 +25,17 @@ export const HEALTH_PATH = '/health'
 /** The most a request body may weigh. The largest operation here is a few dozen bytes. */
 export const BODY_LIMIT = '16kb'
 
+/**
+ * The most selections one operation may make, a fragment's counted every time it is spread. The largest operation here makes
+ * a handful. An operation also has one root field (`singleRootField`): an alias runs a logout again, and each run is Redis calls.
+ */
+export const MAX_RECURSIVE_SELECTIONS = 100
+
 export interface AppDeps extends SchemaDeps {
   /** The only commands the authentication reads sessions with. */
   store: SchemaDeps['store'] & Pick<SessionStore, 'hGetAll'>
-  /** `NODE_ENV` is `production`: schema introspection is off. */
-  production: boolean
+  /** `NODE_ENV` is `development` or `test`: schema introspection is on. Otherwise it is off. */
+  introspection: boolean
 }
 
 /** `middleware` for one path and no other: the rest of the stack goes on to the next one. */
@@ -61,7 +68,7 @@ export function healthResponse(now: Date = new Date()): { status: string; timest
  * the key set takes effect when the service restarts (qpanel-common README, "Keygrip keys").
  */
 export async function createApp(deps: AppDeps) {
-  const { store, keys, keygrip, production, onError } = deps
+  const { store, keys, keygrip, introspection, refreshCookieMode, onError } = deps
   const app = new Koa<LogoutState>()
   const callback = app.callback()
   const httpServer = http.createServer((request, response) => {
@@ -104,15 +111,17 @@ export async function createApp(deps: AppDeps) {
       return throwGraphQLError(405, 'Method Not Allowed', 'Use POST.')
     })
   )
-  app.use(scoped(ENDPOINT, authenticate(store, keys)))
+  app.use(scoped(ENDPOINT, authenticate(store, keys, keygrip, refreshCookieMode)))
   app.use(scoped(ENDPOINT, bodyParser({ enableTypes: ['json'], jsonLimit: BODY_LIMIT })))
 
   const apolloServer = new ApolloServer<LogoutContext>({
     schema: createSchema(deps),
     plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
     csrfPrevention: true,
-    introspection: !production,
+    introspection,
     includeStacktraceInErrorResponses: false,
+    maxRecursiveSelections: MAX_RECURSIVE_SELECTIONS,
+    validationRules: [singleRootField],
     // The process lifecycle is src/index.mts's: Apollo's own SIGINT/SIGTERM handlers would stop the server a second time behind
     // its back (a stop that never answers, so Redis is never closed) and then raise the signal again.
     stopOnTerminationSignals: false

@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { resolveRefreshSession, rotateSession } from '@axiumine/qpanel-common/session/lifecycle'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { BODY_LIMIT, ENDPOINT, HEALTH_PATH, healthResponse } from '../../src/app.mts'
+import { BODY_LIMIT, ENDPOINT, HEALTH_PATH, healthResponse, MAX_RECURSIVE_SELECTIONS } from '../../src/app.mts'
 import { FakeStore } from '../support/fakeStore.mts'
 import { ADMIN_ID, get, startTestService, type TestService } from '../support/service.mts'
+import { OTHER_SIGNER, seedSealed, TEST_SIGNER, unsealed } from '../support/sessionKeys.mts'
 
 const LOGOUT = 'mutation { logout }'
 const LOGOUT_ALL = 'mutation { logoutAll }'
@@ -125,6 +126,60 @@ describe('authentication', () => {
     expect(reply.body).toEqual({ message: 'Unauthorized', description: 'You are unauthorized.' })
   })
 
+  // A client whose access token expired in a closed tab has the signed cookie and no token: it can still sign out.
+  describe('a signed refresh cookie and no access token', () => {
+    it('ends the login the cookie names, and clears the cookie', async () => {
+      const tokens = await svc.login()
+      const reply = await svc.call(LOGOUT, { cookie: svc.cookieFor(tokens.refreshToken) })
+
+      expect(reply.status).toBe(200)
+      expect(reply.body).toEqual({ data: { logout: true } })
+      expect(accessAlive(tokens)).toBe(false)
+      expect(refreshAlive(tokens)).toBe(false)
+      expect(cookieLine(reply.setCookies, 'refresh_token')).toMatch(/^refresh_token=; /)
+      expect(svc.errors).toEqual([])
+    })
+
+    it('does the same when the Authorization header is there and is no access token', async () => {
+      const tokens = await svc.login()
+      const reply = await svc.call(LOGOUT, {
+        headers: { authorization: 'Bearer nonsense' },
+        cookie: svc.cookieFor(tokens.refreshToken)
+      })
+
+      expect(reply.body).toEqual({ data: { logout: true } })
+      expect(refreshAlive(tokens)).toBe(false)
+    })
+
+    it('reads no access session, because there is no token to read', async () => {
+      const tokens = await svc.login()
+      const before = store.calls.length
+
+      await svc.call(LOGOUT, { cookie: svc.cookieFor(tokens.refreshToken) })
+
+      expect(store.calls.slice(before).filter((call) => call[0] === 'hGetAll' && String(call[1]).includes('access'))).toEqual([])
+    })
+
+    it('answers 498 to logoutAll, which needs the admin an access session names, and ends nothing', async () => {
+      const tokens = await svc.login()
+      const reply = await svc.call(LOGOUT_ALL, { cookie: svc.cookieFor(tokens.refreshToken) })
+
+      expect(reply.status).toBe(498)
+      expect(accessAlive(tokens)).toBe(true)
+      expect(refreshAlive(tokens)).toBe(true)
+    })
+
+    it('is refused as before when the signature is not one of the keys', async () => {
+      const tokens = await svc.login()
+      const forged = `refresh_token=${tokens.refreshToken}; refresh_token.sig=AAAAAAAAAAAAAAAAAAAAAAAAAAA`
+      const reply = await svc.call(LOGOUT, { cookie: forged })
+
+      expect(reply.status).toBe(401)
+      expect(refreshAlive(tokens)).toBe(true)
+      expect(reply.setCookies).toEqual([])
+    })
+  })
+
   it('reads the session of a well formed token with one hGetAll of its digest key', async () => {
     const tokens = await svc.login()
     const before = store.calls.length
@@ -164,6 +219,56 @@ describe('logout', () => {
       expect(line).toMatch(/; samesite=strict/)
       expect(line).toMatch(/; httponly/)
       expect(line).not.toMatch(/; secure/)
+    }
+  })
+
+  // A browser keeps whichever pair a past mode left: with the `__Host-` prefix on, a logout removes both, the new name first.
+  it.each(['true', 'migrate'])(
+    'clears the __Host- pair and the old pair, each with its signature, in REFRESH_COOKIE_HOST_PREFIX=%s',
+    async (mode) => {
+      const prefixed = await startTestService({ cookieHostPrefix: mode })
+
+      try {
+        const tokens = await prefixed.login()
+        const reply = await prefixed.call(LOGOUT, {
+          access: tokens.accessToken,
+          cookie: prefixed.cookieFor(tokens.refreshToken)
+        })
+
+        expect(reply.setCookies).toHaveLength(4)
+        expect(cookieLine(reply.setCookies, '__Host-refresh_token')).toMatch(/^__Host-refresh_token=; /)
+        expect(cookieLine(reply.setCookies, '__Host-refresh_token.sig')).toMatch(/^__Host-refresh_token\.sig=[\w-]+; /)
+        expect(cookieLine(reply.setCookies, 'refresh_token')).toMatch(/^refresh_token=; /)
+        expect(cookieLine(reply.setCookies, 'refresh_token.sig')).toMatch(/^refresh_token\.sig=[\w-]+; /)
+      } finally {
+        await prefixed.close()
+      }
+    }
+  )
+
+  // The two other ways a request ends with the cookie cleared: `logoutAll`, and a session that cannot be read before any operation runs.
+  it.each([
+    ['logoutAll', LOGOUT_ALL, false],
+    ['a failed read of the session', LOGOUT, true]
+  ])('clears the __Host- pair too for %s', async (_label, operation, fails) => {
+    const fake = new FakeStore()
+    const prefixed = await startTestService({ store: fake, cookieHostPrefix: 'true' })
+
+    try {
+      const tokens = await prefixed.login()
+
+      if (fails) fake.failOn('hGetAll')
+
+      const reply = await prefixed.call(operation, { access: tokens.accessToken })
+
+      expect(reply.status).toBe(fails ? 500 : 200)
+      expect(reply.setCookies).toHaveLength(4)
+      expect(cookieLine(reply.setCookies, '__Host-refresh_token')).toMatch(/^__Host-refresh_token=; /)
+      expect(cookieLine(reply.setCookies, '__Host-refresh_token.sig')).toMatch(/^__Host-refresh_token\.sig=[\w-]+; /)
+      expect(cookieLine(reply.setCookies, 'refresh_token')).toMatch(/^refresh_token=; /)
+      expect(cookieLine(reply.setCookies, 'refresh_token.sig')).toMatch(/^refresh_token\.sig=[\w-]+; /)
+    } finally {
+      await prefixed.close()
     }
   })
 
@@ -301,8 +406,12 @@ describe('logout', () => {
   it('ends only the access hash of a login minted before qpanel-common 0.2.0, which names no family', async () => {
     const tokens = await svc.login()
     const accessKey = svc.keys.session(`access:${tokens.accessToken}`)
+    const withoutFamily = Object.entries(unsealed(store, accessKey) ?? {}).filter(([name]) => name !== 'familyId')
 
-    await store.hDel(accessKey, 'familyId')
+    // Sealed again, as 0.1.0 wrote it: a field taken out of a signed hash would leave a hash that is no session at all.
+    seedSealed(store, accessKey, Object.fromEntries(withoutFamily))
+
+    expect(unsealed(store, accessKey)).toEqual({ adminId: ADMIN_ID, email: 'admin@example.com' })
 
     const before = store.calls.length
     const reply = await svc.call(LOGOUT, { access: tokens.accessToken })
@@ -545,6 +654,220 @@ describe('logoutAll', () => {
     expect(reply.body.errors?.[0]?.message).toBe('Internal Server Error')
     expect(reply.setCookies).toHaveLength(2)
     expect(svc.errors).toHaveLength(1)
+  })
+})
+
+// S-01 (ADR-053): a session hash is a session only when it carries the signature of the key this service verifies with, made for its
+// own Redis key and its own fields. A hash that is not signed so is the same as no hash: nobody can log out, or log everybody out, with
+// one that someone with the Redis password wrote. This service holds the public key and cannot write a session either.
+describe('a session hash that is not signed', () => {
+  /** What a forger writes under a token of their own: the admin, and the login family of a session that is not theirs. */
+  const fieldsOf = (familyId: string): Record<string, string> => ({ adminId: ADMIN_ID, email: 'admin@example.com', familyId })
+
+  const FORGERIES: [string, (key: string, fields: Record<string, string>) => Record<string, string>][] = [
+    ['written by hand, with no signature', (_key, fields) => fields],
+    ['sealed with another key', (key, fields) => OTHER_SIGNER.seal(key, fields)],
+    ['changed after it was sealed', (key, fields) => ({ ...TEST_SIGNER.seal(key, fields), email: 'changed@example.com' })],
+    ['sealed for another key', (_key, fields) => TEST_SIGNER.seal(`${svc.keys.prefix}${'0'.repeat(64)}`, fields)],
+    ['given a signature of zeros', (key, fields) => ({ ...TEST_SIGNER.seal(key, fields), sig: '0'.repeat(128) })]
+  ]
+
+  /** A live login, and a forged access hash under a token of its own that names the family of that login. */
+  async function forge(make: (key: string, fields: Record<string, string>) => Record<string, string>) {
+    const victim = await svc.login()
+    const familyId = store.hash(svc.keys.session(`access:${victim.accessToken}`))?.familyId ?? ''
+    const token = randomUUID()
+    const key = svc.keys.session(`access:${token}`)
+
+    expect(familyId).not.toBe('')
+    store.seedHash(key, make(key, fieldsOf(familyId)))
+
+    return { victim, familyId, token, key }
+  }
+
+  /** What is still stored of the victim's login: both halves, its family set and the index of its admin. */
+  function untouched(victim: { accessToken: string; refreshToken: string }, familyId: string): boolean {
+    return (
+      accessAlive(victim) &&
+      refreshAlive(victim) &&
+      store.keys().includes(svc.keys.family(familyId)) &&
+      store.hash(svc.keys.sessionIndex(ADMIN_ID)) !== undefined
+    )
+  }
+
+  it.each(FORGERIES)(
+    'logout takes a hash %s for no session: it answers as for an unknown token and ends no login',
+    async (_label, make) => {
+      const { victim, familyId, token, key } = await forge(make)
+      const unknown = await svc.call(LOGOUT, { access: randomUUID() })
+      const before = store.calls.length
+      const reply = await svc.call(LOGOUT, { access: token })
+
+      expect(reply.status).toBe(200)
+      expect(reply.text).toBe(unknown.text)
+      expect(reply.setCookies).toHaveLength(2)
+      expect(reply.setCookies).toEqual(unknown.setCookies)
+      expect(untouched(victim, familyId)).toBe(true)
+      // It never walks the family the hash names; the one key it deletes is the one it was presented (what a logout does for a token that
+      // names nothing).
+      expect(store.calls.slice(before).filter(([command]) => command === 'sMembers')).toEqual([])
+      expect(store.calls.slice(before).filter(([command]) => command === 'del')).toEqual([['del', key]])
+      expect(svc.errors).toEqual([])
+    }
+  )
+
+  it.each(FORGERIES)(
+    'logoutAll takes a hash %s for no session: it answers 498 as for an unknown token and ends nothing',
+    async (_label, make) => {
+      const { victim, familyId, token } = await forge(make)
+      const unknown = await svc.call(LOGOUT_ALL, { access: randomUUID() })
+      const before = store.calls.length
+      const reply = await svc.call(LOGOUT_ALL, { access: token })
+
+      expect(reply.status).toBe(498)
+      expect(reply.text).toBe(unknown.text)
+      expect(reply.setCookies).toEqual([])
+      expect(untouched(victim, familyId)).toBe(true)
+      expect(store.calls.slice(before)).toEqual([['hGetAll', svc.keys.session(`access:${token}`)]])
+      expect(svc.errors).toEqual([])
+    }
+  )
+
+  // The one forgery that needs no key at all: the signed hash of a live session, read out of Redis and written under another token.
+  it('takes a copy of a live session under another token for no session, for logout and for logoutAll', async () => {
+    const victim = await svc.login()
+    const familyId = store.hash(svc.keys.session(`access:${victim.accessToken}`))?.familyId ?? ''
+    const token = randomUUID()
+    const live = store.hash(svc.keys.session(`access:${victim.accessToken}`))
+
+    expect(live).toBeDefined()
+    store.seedHash(svc.keys.session(`access:${token}`), live ?? {})
+
+    const unknownAll = await svc.call(LOGOUT_ALL, { access: randomUUID() })
+    const all = await svc.call(LOGOUT_ALL, { access: token })
+
+    expect(all.status).toBe(498)
+    expect(all.text).toBe(unknownAll.text)
+    expect(untouched(victim, familyId)).toBe(true)
+
+    const unknown = await svc.call(LOGOUT, { access: randomUUID() })
+    const one = await svc.call(LOGOUT, { access: token })
+
+    expect(one.text).toBe(unknown.text)
+    expect(one.setCookies).toEqual(unknown.setCookies)
+    expect(untouched(victim, familyId)).toBe(true)
+  })
+
+  it('shows nothing of the hash, the family or the signature in any answer', async () => {
+    const { familyId, token } = await forge((key, fields) => OTHER_SIGNER.seal(key, fields))
+    const replies = [await svc.call(LOGOUT, { access: token }), await svc.call(LOGOUT_ALL, { access: token })]
+
+    for (const reply of replies) {
+      expect(reply.text).not.toContain(familyId)
+      expect(reply.text).not.toContain(token)
+      expect(reply.text).not.toMatch(/[0-9a-f]{128}/)
+    }
+  })
+})
+
+// The other half of the same rule: what a service with the signing key wrote is read, and ended, completely. These sessions are
+// sealed by hand with the tests' key, as the public and refresh services would write them, and not by `createSession`.
+describe('a session hash that is signed', () => {
+  /** A login written by hand: both halves sealed, its family set and its place in the index of the admin. */
+  async function seedLogin() {
+    const accessToken = randomUUID()
+    const refreshToken = randomUUID()
+    const familyId = randomUUID()
+    const accessKey = svc.keys.session(`access:${accessToken}`)
+    const refreshKey = svc.keys.session(`refresh:${refreshToken}`)
+
+    seedSealed(store, accessKey, { adminId: ADMIN_ID, email: 'admin@example.com', familyId })
+    seedSealed(store, refreshKey, {
+      adminId: ADMIN_ID,
+      familyId,
+      originalLogin: String(Date.now()),
+      sessionCapDays: '1',
+      accessKey
+    })
+    await store.sAdd(svc.keys.family(familyId), [accessKey, refreshKey])
+    await store.hSet(svc.keys.sessionIndex(ADMIN_ID), { [refreshKey.slice(svc.keys.prefix.length)]: String(Date.now()) })
+
+    return { accessToken, refreshToken, familyId }
+  }
+
+  it('is ended by logout with the cookie: both halves, the family set and the index field', async () => {
+    const tokens = await seedLogin()
+    const other = await seedLogin()
+    const reply = await svc.call(LOGOUT, { access: tokens.accessToken, cookie: svc.cookieFor(tokens.refreshToken) })
+
+    expect(reply.body).toEqual({ data: { logout: true } })
+    expect(reply.setCookies).toHaveLength(2)
+    expect(accessAlive(tokens)).toBe(false)
+    expect(refreshAlive(tokens)).toBe(false)
+    expect(store.keys()).not.toContain(svc.keys.family(tokens.familyId))
+    expect(Object.keys(store.hash(svc.keys.sessionIndex(ADMIN_ID)) ?? {})).toHaveLength(1)
+    expect(accessAlive(other)).toBe(true)
+    expect(refreshAlive(other)).toBe(true)
+    expect(svc.errors).toEqual([])
+  })
+
+  it('is ended by logout with no cookie: the whole login, through the family its access hash names', async () => {
+    const tokens = await seedLogin()
+    const other = await seedLogin()
+    const reply = await svc.call(LOGOUT, { access: tokens.accessToken })
+
+    expect(reply.body).toEqual({ data: { logout: true } })
+    expect(accessAlive(tokens)).toBe(false)
+    expect(refreshAlive(tokens)).toBe(false)
+    expect(store.keys()).not.toContain(svc.keys.family(tokens.familyId))
+    expect(accessAlive(other)).toBe(true)
+    expect(refreshAlive(other)).toBe(true)
+  })
+
+  it('is ended by logoutAll with every other session of the admin, both halves and the index', async () => {
+    const tokens = await seedLogin()
+    const other = await seedLogin()
+    const reply = await svc.call(LOGOUT_ALL, { access: tokens.accessToken })
+
+    expect(reply.body).toEqual({ data: { logoutAll: true } })
+    expect(reply.setCookies).toHaveLength(2)
+
+    for (const login of [tokens, other]) {
+      expect(accessAlive(login)).toBe(false)
+      expect(refreshAlive(login)).toBe(false)
+    }
+
+    expect(store.hash(svc.keys.sessionIndex(ADMIN_ID))).toBeUndefined()
+    expect(svc.errors).toEqual([])
+  })
+})
+
+// An alias runs an operation again, and each run is Redis calls and a Set-Cookie line.
+describe('one root field per operation', () => {
+  it.each([
+    ['two aliases of logout', 'mutation { a: logout b: logout }'],
+    ['logout and logoutAll', 'mutation { logout logoutAll }'],
+    ['a thousand aliases of logout', `mutation { ${Array.from({ length: 500 }, (_, i) => `a${i}: logout`).join(' ')} }`],
+    ['a field and an inline fragment', 'mutation { logout ... { logoutAll } }'],
+    ['a field and a fragment', 'mutation { logout ...F } fragment F on Mutation { logoutAll }']
+  ])('refuses %s, ends nothing and sets no cookie', async (_label, query) => {
+    const tokens = await svc.login()
+    const reply = await svc.call(query, { access: tokens.accessToken, cookie: svc.cookieFor(tokens.refreshToken) })
+
+    expect(reply.status).toBe(400)
+    expect(accessAlive(tokens)).toBe(true)
+    expect(refreshAlive(tokens)).toBe(true)
+    expect(reply.setCookies).toEqual([])
+    expect(svc.errors).toEqual([])
+  })
+
+  it('answers more selections than the limit allows with 400, without running them', async () => {
+    const reply = await svc.call(`{ ping ${'... { __typename } '.repeat(MAX_RECURSIVE_SELECTIONS)}}`, {
+      access: (await svc.login()).accessToken
+    })
+
+    expect(MAX_RECURSIVE_SELECTIONS).toBe(100)
+    expect(reply.status).toBe(400)
   })
 })
 

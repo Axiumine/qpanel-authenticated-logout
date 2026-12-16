@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { readConfig } from '../../src/config.mts'
 import { INFISICAL_NAMES, INFISICAL_SECRET_PATHS, loadFromInfisical } from '../../src/infisical.mts'
+import { TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 // Every value below is made up, and no test reaches an Infisical.
 
@@ -14,7 +15,7 @@ const SETTINGS = {
   INFISICAL_ENVIRONMENT: 'dev'
 }
 
-/** Everything the service needs, and three names it must never be given. */
+/** Everything the service needs, and four names it must never be given (the signing key is the writers', not this service's). */
 const FOLDER = {
   PORT: '4144',
   KEYGRIP_KEK: Buffer.alloc(32, 7).toString('base64'),
@@ -28,6 +29,8 @@ const FOLDER = {
   REDIS_USERNAME: 'qpanel_dev',
   REDIS_PASSWORD: 'placeholder',
   REDIS_KEY: 'qpanel_dev:',
+  SESSION_VERIFY_KEY: TEST_VERIFY_KEY,
+  SESSION_SIGNING_KEY: 'never given',
   DATABASE_URL: 'never given',
   QPANEL_MASTER_KEY_PATH: 'never given',
   NODE_ENV: 'never given'
@@ -66,6 +69,7 @@ describe('what the service takes from Infisical', () => {
       'REDIS_USERNAME',
       'REDIS_PASSWORD',
       'REDIS_KEY',
+      'SESSION_VERIFY_KEY',
       'REDIS_TLS',
       'DSN'
     ])
@@ -86,7 +90,7 @@ describe('loadFromInfisical', () => {
     expect(print.mock.calls).toEqual([
       [
         'Infisical: loaded PORT, KEYGRIP_KEK, REDIS_IS_CLUSTER, REDIS_DB1_HOST, REDIS_DB1_PORT, REDIS_DB2_HOST, ' +
-          'REDIS_DB2_PORT, REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY; ' +
+          'REDIS_DB2_PORT, REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY, SESSION_VERIFY_KEY; ' +
           'already set, left as they are: none'
       ]
     ])
@@ -97,7 +101,12 @@ describe('loadFromInfisical', () => {
 
     await loadFromInfisical(env, instance().fetch, vi.fn())
 
-    expect([env.DATABASE_URL, env.QPANEL_MASTER_KEY_PATH, env.NODE_ENV]).toEqual([undefined, undefined, undefined])
+    expect([env.SESSION_SIGNING_KEY, env.DATABASE_URL, env.QPANEL_MASTER_KEY_PATH, env.NODE_ENV]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined
+    ])
   })
 
   it('does nothing and says nothing without the settings', async () => {

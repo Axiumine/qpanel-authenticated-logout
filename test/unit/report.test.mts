@@ -149,13 +149,33 @@ describe('what is sent', () => {
 })
 
 describe('report', () => {
-  it('writes one line with the name and the message, and hands Sentry the error and nothing else', () => {
+  it('writes one line with the name, and the code when there is one, and never the message', () => {
+    const { reporter, done } = fakeReporter()
+    const driver = Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:6379 as qpanel_prod with hunter2'), {
+      code: 'ECONNREFUSED'
+    })
+
+    reporter.report(new RangeError('a value of hunter2 is out of range'))
+    reporter.report(driver)
+    reporter.report('hunter2')
+
+    expect(done).toEqual([
+      `${PREFIX} RangeError`,
+      'capture',
+      `${PREFIX} Error (ECONNREFUSED)`,
+      'capture',
+      `${PREFIX} a value that is not an Error was thrown`,
+      'capture'
+    ])
+  })
+
+  it('hands Sentry the error and nothing else', () => {
     const { reporter, sentry, exit, done } = fakeReporter()
     const error = new TypeError('the store is closed', { cause: new Error('the cause') })
 
     reporter.report(error)
 
-    expect(done).toEqual([`${PREFIX} TypeError: the store is closed`, 'capture'])
+    expect(done).toEqual([`${PREFIX} TypeError`, 'capture'])
     expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(error)
     expect(exit).not.toHaveBeenCalled()
   })
@@ -230,6 +250,14 @@ describe('stop, crash and bootFailed', () => {
 
     expect(done).toEqual(['fatal: the service could not start. Error: boom', 'capture', 'flush 2000', 'exit 1'])
     expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(error)
+  })
+
+  it('says only that something that is not an Error was thrown when a boot fails with one', async () => {
+    const { reporter, done } = fakeReporter()
+
+    await reporter.bootFailed('made-up text')
+
+    expect(done[0]).toBe('fatal: the service could not start. a value that is not an Error was thrown')
   })
 })
 
@@ -377,7 +405,7 @@ describe('with the real SDK', () => {
     expect(Sentry.getClient()).toBeUndefined()
     await expect(sentEvents()).resolves.toEqual([])
     expect(added('unhandledRejection')).toEqual([])
-    expect(lines).toEqual([`${PREFIX} Error: nobody receives this`])
+    expect(lines).toEqual([`${PREFIX} Error`])
   })
 
   it('sends one event for a masked 500, with none of its text, and none for a refusal', async () => {
