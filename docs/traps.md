@@ -34,7 +34,7 @@ Contents of `src/`: `src/app.mts` (Koa stack, Apollo, health), `src/auth.mts` (t
 
 ⚠️ **Integration tests run as `qpanel_dev` under `qpanel_dev:test:<run id>:`** and nothing else (`test/support/redis.mts` refuses any other user). Every file mints its own run id and deletes only the keys it touched: Stryker runs the files once per mutant, in parallel, and a killed worker leaves garbage under a prefix nobody reads again, so every key must have a TTL (the helpers write them; the tests give the Keygrip record one). Never write the `admin` row. Without the Redis variables the integration tests, and so `yarn test:cov`, fail.
 
-A linked worktree needs no env file of its own (parent ADR-029): when it has none, the hooks, `qodana.sh` and the tests read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
+A linked worktree needs no env file of its own (parent ADR-029): when it has none, the hooks and the tests read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
 
 ## Mutation gate
 

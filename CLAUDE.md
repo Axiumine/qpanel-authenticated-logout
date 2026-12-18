@@ -26,5 +26,5 @@ Workspace rules (git flow, secrets, gates, CI) are in the parent `../../CLAUDE.m
 | report, log or throw an error | docs/traps.md#errors-logging-and-sentry |
 | write or run tests, mutants | docs/traps.md#running-the-tests, #mutation-gate |
 | touch `vitest.config.mts`, imports of `graphql`, dependencies | docs/traps.md#vitest-and-the-graphql-copy, #dependencies |
-| change a hook, CI, Qodana, env, a release | `../../docs/ci-and-hooks.md`, `environments.md`, `packages-and-releases.md`, docs/traps.md#gates |
+| change a hook, CI, env, a release | `../../docs/ci-and-hooks.md`, `environments.md`, `packages-and-releases.md`, docs/traps.md#gates |
 | touch secrets or auth rules, architecture, security | `../../docs/secrets-and-auth-rules.md`, `architecture.md`, `security.md`, `../../docs/adr/` (ADR-006) |

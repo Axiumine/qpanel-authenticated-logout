@@ -98,10 +98,8 @@ that is still unset, `NODE_ENV` excepted, from the folders `/shared` and `/qpane
 project (`INFISICAL_SECRET_PATHS` names others). What is already set wins, nothing else those folders hold reaches the
 process, and a load that fails stops the boot (`src/infisical.mts`, parent ADR-040).
 
-The tests ask Infisical only for a value that neither the shell nor an env file holds (the test settings,
-`REDIS_*`); the Qodana gate takes `QODANA_TOKEN` from Infisical alone, whatever the shell or an env file
-holds. Both read the same two folders, which must both exist, with the official SDK, `@infisical/sdk`
-(`.githooks/gate-env.mjs`, parent ADR-055). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
+The hooks and the tests never ask Infisical: they read the shell and the env files alone (the test settings,
+`REDIS_*`). CI has no `INFISICAL_*` setting and never asks.
 
 ## Error reporting
 
@@ -139,7 +137,8 @@ interface, like the other services: nginx is the edge.
   made by qpanel-common's `createSession`, and once through the Redis client of koa-utils, the one `src/index.mts` uses. It needs
   the `REDIS_*` variables, loaded from the env files like the service does. In CI the cluster is a throwaway container.
 
-Never run `yarn test:mutation` by hand: `pre-push` and CI are its callers.
+Never run `yarn test:mutation` by hand: `pre-push` and CI are its callers. Qodana runs once per release in CI (parent ADR-057);
+there is no local Qodana gate.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
