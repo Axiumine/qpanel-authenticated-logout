@@ -54,7 +54,7 @@ A linked worktree needs no env file of its own (parent ADR-029): when it has non
 
 ## Gates
 
-⚠️ `AGPL-3.0-or-later` is in the `allowed` licences of the Qodana gate (`qodana.yaml`) because the workspace's packages carry it.
+⚠️ `AGPL-3.0-or-later` is in the `allowed` licences of the release's Qodana job (`qodana.yaml`) because the workspace's packages carry it.
 
 ## Commits
 
