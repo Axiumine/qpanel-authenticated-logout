@@ -1,6 +1,6 @@
 # qpanel-authenticated-logout
 
-qPanel's logout service (Koa 3, Apollo Server 5, GraphQL over POST, port 4144): ends the admin's session in Redis and clears the refresh
+qPanel's logout service (Koa 3, Apollo Server 6, GraphQL over POST, port 4144): ends the admin's session in Redis and clears the refresh
 cookie. No PostgreSQL, no audit event, nothing published: no consumer imports it.
 
 Workspace rules (git flow, secrets, gates, CI) are in the parent `../../CLAUDE.md`; not repeated here. This repo's traps: `docs/traps.md`.

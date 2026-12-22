@@ -2,7 +2,7 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-authenticated-logout/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-authenticated-logout)
 
-qPanel's logout service: Koa 3, Apollo Server 5, GraphQL over `POST`, port **4144**. It ends the admin's session and clears the
+qPanel's logout service: Koa 3, Apollo Server 6, GraphQL over `POST`, port **4144**. It ends the admin's session and clears the
 refresh cookie. Redis only: a logout is a delete (ADR-006), so there is no PostgreSQL connection and no audit event.
 
 Read the workspace `CLAUDE.md` first (stack, git flow, secrets, CI) and `docs/traps.md` for this repo's traps.
@@ -143,8 +143,10 @@ interface, like the other services: nginx is the edge.
   made by qpanel-common's `createSession`, and once through the Redis client of koa-utils, the one `src/index.mts` uses. It needs
   the `REDIS_*` variables, loaded from the env files like the service does. In CI the cluster is a throwaway container.
 
-Never run `yarn test:mutation` by hand: `pre-push` and CI are its callers. Qodana runs once per release in CI (parent ADR-057);
-there is no local Qodana gate.
+The hooks run no test (owner, 2026-12-22): `pre-commit` is the secret guard and lint, `pre-push` semgrep, trivy, lint and types.
+CI (`gates.yml`) runs `yarn test:cov` on every pull request and on `main`, and `yarn test:mutation` on a `v*` tag only; run
+`yarn test:cov` yourself before a push. Never run `yarn test:mutation` by hand. Qodana runs once per release in CI (parent
+ADR-057); there is no local Qodana gate.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.

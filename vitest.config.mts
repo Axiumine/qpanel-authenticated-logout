@@ -18,11 +18,10 @@ import { defineConfig } from 'vitest/config'
 //
 // ⚠️ Coverage is gated at 100% on all four metrics. Never lower it: a commit that needs a lower threshold needs a test instead.
 export default defineConfig({
-  // ⚠️ `graphql` is pinned to its CommonJS entry, so that the whole process holds ONE copy of it. The package has a CommonJS `main`
-  // (index.js) and an ES module `module` (index.mjs): vite resolves the test's own `import 'graphql'` to the `.mjs`, while Apollo and
-  // koa-utils, which Node loads, get the CJS one. Two copies of GraphQLError follow: `error instanceof GraphQLError` is false for an
-  // error koa-utils threw, and graphql refuses a schema built from one copy and validated by the other ("Cannot use GraphQLSchema
-  // from another module or realm"). Plain Node resolves `main` and has one copy, so this exists under vitest only.
+  // ⚠️ `graphql` must be one copy under vitest. graphql 17 ships a production build and a development one (`__dev__/`): vite
+  // takes the development one for the code it transforms, while Apollo and koa-utils, which Node loads, get the production one.
+  // Two copies of `GraphQLError` follow, and graphql refuses a schema built by one and served by the other. Aliasing the bare
+  // name to the file Node resolves gives every importer the same copy. Plain Node has one copy: this is for vitest only.
   resolve: { alias: [{ find: /^graphql$/, replacement: createRequire(import.meta.url).resolve('graphql') }] },
   test: {
     // The `.ts` files are the property-based tests (fast-check). The extension is the one OpenSSF Scorecard's Fuzzing check

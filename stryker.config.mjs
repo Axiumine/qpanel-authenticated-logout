@@ -22,7 +22,7 @@ export default {
    */
   concurrency: process.env.CI ? availableParallelism() : Math.max(1, availableParallelism() - 4),
   timeoutMS: 60000,
-  // Mutation score is a push gate: `break` fails the run (exit 1) below this score, which is what .githooks/pre-push keys off.
+  // Mutation score is a release gate (CI, on a `v*` tag): `break` fails the run (exit 1) below this score.
   // Never lower it to make a run pass: add the missing assertion.
   thresholds: { high: 100, low: 100, break: 100 },
   /**
