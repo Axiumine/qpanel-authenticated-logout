@@ -64,8 +64,8 @@ export function healthResponse(now: Date = new Date()): { status: string; timest
  *    parser, then Apollo with `csrfPrevention`. Authentication comes before the body is read: a request with no token costs one
  *    header read.
  *
- * ⚠️ **`app.keys` is the Keygrip set that verifies the refresh cookie and signs its clearing**, read once at boot. A rotation of
- * the key set takes effect when the service restarts (qpanel-common README, "Keygrip keys").
+ * ⚠️ **`app.keys` is the Keygrip set that verifies the refresh cookie and signs its clearing.** It is one instance for the life
+ * of the app: a rotation of the key set replaces its keys (`service.mts`, qpanel-common README, "Keygrip keys").
  */
 export async function createApp(deps: AppDeps) {
   const { store, keys, keygrip, introspection, refreshCookieMode, onError } = deps
@@ -133,7 +133,10 @@ export async function createApp(deps: AppDeps) {
   return { app, httpServer, apolloServer }
 }
 
-/** The keys of the Keygrip record, newest first, as the signing set: the HMAC algorithm every service signs the cookie with. */
-export function createKeygrip(materials: readonly string[]): Keygrip {
-  return new Keygrip([...materials], KEYGRIP_ALGORITHM)
+/**
+ * The keys of the Keygrip record, the signer first, as the signing set: the HMAC algorithm every service signs the cookie with.
+ * ⚠️ The array is kept, not copied: a key ring replaces its content, and the set signs and verifies with what it holds then.
+ */
+export function createKeygrip(materials: string[]): Keygrip {
+  return new Keygrip(materials, KEYGRIP_ALGORITHM)
 }

@@ -1,10 +1,19 @@
 import { createServer } from 'node:net'
 
-import { seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
-import { describe, expect, it } from 'vitest'
+import { KeygripError } from '@axiumine/qpanel-common/session/errors'
+import {
+  KEYGRIP_ALGORITHM,
+  KEYGRIP_POLL_MS,
+  listKeygripHolders,
+  readKeygrip,
+  rotateKeygrip,
+  seedKeygrip
+} from '@axiumine/qpanel-common/session/keygrip'
+import Keygrip from 'keygrip'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createKeygrip } from '../../src/app.mts'
-import { startService } from '../../src/service.mts'
+import { SERVICE_NAME, startService } from '../../src/service.mts'
 import { FakeStore } from '../support/fakeStore.mts'
 import { get, startTestService, testConfig, uniquePrefix } from '../support/service.mts'
 
@@ -73,6 +82,106 @@ describe('startService', () => {
       await expect(startService({ config, store, onError: () => undefined })).rejects.toMatchObject({ code: 'EADDRINUSE' })
     } finally {
       await new Promise((resolve) => blocker.close(resolve))
+    }
+  })
+})
+
+describe('the Keygrip watch', () => {
+  /** A service over a fake store that reads the record every 10 ms, and what a test needs to change the record under it. */
+  async function watching() {
+    const store = new FakeStore()
+    const config = testConfig(uniquePrefix('watch'))
+    const errors: unknown[] = []
+    await seedKeygrip(store, config.keys, config.kek)
+    const service = await startService({ config, store, onError: (error) => errors.push(error), keygripPollMs: 10 })
+    const url = `http://127.0.0.1:${String(service.port)}`
+    /** A logout with a refresh cookie alone, signed with `material`: 200 when the service knows the key, 401 when it does not. */
+    const logoutSignedWith = async (material: string) => {
+      const pair = 'refresh_token=27119032-9043-4a9f-bd4c-9d06fd576290'
+      const signature = new Keygrip([material], KEYGRIP_ALGORITHM).sign(pair)
+      const response = await fetch(`${url}/logout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: `${pair}; refresh_token.sig=${signature}` },
+        body: JSON.stringify({ query: 'mutation { logout }' })
+      })
+
+      return response.status
+    }
+    const newestKey = async () => String((await readKeygrip(store, config.keys, config.kek)).keys[0]?.material)
+
+    return { store, config, errors, service, logoutSignedWith, newestKey, holders: () => listKeygripHolders(store, config.keys) }
+  }
+
+  it('takes a rotation without a restart: a cookie of the new key is verified, and one of the old still is', async () => {
+    const { store, config, errors, service, logoutSignedWith, newestKey, holders } = await watching()
+
+    try {
+      const old = await newestKey()
+      await vi.waitFor(async () => {
+        expect(await holders()).toMatchObject([{ service: SERVICE_NAME, version: 1 }])
+      })
+      await rotateKeygrip(store, config.keys, config.kek)
+      await vi.waitFor(async () => {
+        expect(await holders()).toMatchObject([{ service: SERVICE_NAME, version: 2 }])
+      })
+
+      expect(await logoutSignedWith(await newestKey())).toBe(200)
+      expect(await logoutSignedWith(old)).toBe(200)
+      expect(errors).toEqual([])
+    } finally {
+      await service.close()
+    }
+  })
+
+  it('keeps the keys it has when the record cannot be read, and reports that without any of it', async () => {
+    const { store, config, errors, service, logoutSignedWith, newestKey } = await watching()
+    const unreadable = 'bm90LWEta2V5Z3JpcC1yZWNvcmQtaG93ZXZlci1sb25n'
+
+    try {
+      const material = await newestKey()
+      store.seedHash(config.keys.keygrip(), { version: '2', wrapped: unreadable, fp: 'ffffffffffff' })
+      await vi.waitFor(() => {
+        expect(errors.length).toBeGreaterThan(0)
+      })
+
+      const error = errors[0] as KeygripError
+      expect(error).toBeInstanceOf(KeygripError)
+      expect(error).toMatchObject({ code: 'KEYGRIP_KEK_MISMATCH' })
+      expect(`${error.message} ${String(error.stack)}`).not.toContain(unreadable)
+      expect(`${error.message} ${String(error.stack)}`).not.toContain(config.kek.toString('base64'))
+      expect(await logoutSignedWith(material)).toBe(200)
+    } finally {
+      await service.close()
+    }
+  })
+
+  it('ends with the service: it removes itself from the holders and reads no more', async () => {
+    const { store, service, holders } = await watching()
+
+    await vi.waitFor(async () => {
+      expect(await holders()).toHaveLength(1)
+    })
+    await service.close()
+
+    await expect(holders()).resolves.toEqual([])
+
+    store.calls.length = 0
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(store.calls).toEqual([])
+  })
+
+  it('reads again no sooner than KEYGRIP_POLL_MS unless it is told otherwise', async () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const svc = await startTestService()
+
+    try {
+      await vi.waitFor(() => {
+        expect(timers).toHaveBeenCalledWith(expect.any(Function), KEYGRIP_POLL_MS)
+      })
+    } finally {
+      await svc.close()
+      timers.mockRestore()
     }
   })
 })

@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { requireEnv } from '../support/env.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
-import { ADMIN_ID, startTestService, type TestService } from '../support/service.mts'
+import { ADMIN_ID, startTestService, type TestService, type TestStore } from '../support/service.mts'
 
 const LOGOUT = 'mutation { logout }'
 const LOGOUT_ALL = 'mutation { logoutAll }'
@@ -25,7 +25,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // A prefix of its own per test: `logoutAll` ends every session of the admin under it, so two tests must not share one.
-  svc = await startTestService({ store: run.cluster as unknown as SessionStore, prefix: run.fresh() })
+  svc = await startTestService({ store: run.cluster as unknown as TestStore, prefix: run.fresh() })
 })
 
 afterEach(async () => {
@@ -209,7 +209,7 @@ describe('the real cluster, through qpanel-common sessions', () => {
   it('ignores a cookie signed by keys that are not in the record: the login of the access token ends, no other', async () => {
     const tokens = await svc.login()
     const other = await svc.login()
-    const stranger = await startTestService({ store: run.cluster as unknown as SessionStore, prefix: run.fresh() })
+    const stranger = await startTestService({ store: run.cluster as unknown as TestStore, prefix: run.fresh() })
 
     try {
       const reply = await svc.call(LOGOUT, { access: tokens.accessToken, cookie: stranger.cookieFor(other.refreshToken) })
@@ -235,7 +235,7 @@ describe('the production wiring: the Redis client of koa-utils', () => {
     await RedisConnect()
 
     const prefix = run.fresh()
-    const wired = await startTestService({ store: redisClient as unknown as SessionStore, prefix })
+    const wired = await startTestService({ store: redisClient as unknown as TestStore, prefix })
 
     try {
       const first = await wired.login()

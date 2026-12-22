@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 import * as Sentry from '@sentry/node'
 import { afterAll, beforeAll, describe, expect, it, type MockInstance, vi } from 'vitest'
 
-import { createReporter, FLUSH_TIMEOUT_MS, type SentryApi, WITHHELD, withholdText } from '../../src/report.mts'
+import { createReporter, FLUSH_TIMEOUT_MS, type SentryApi } from '../../src/report.mts'
 import { FakeStore } from '../support/fakeStore.mts'
 import { startTestService } from '../support/service.mts'
 
@@ -79,20 +79,6 @@ const SAID_NOTHING = {
   }
 }
 
-describe('withholdText', () => {
-  it('replaces every exception message and drops every other text, the request and the user, keeping the class and the frames', () => {
-    expect(WITHHELD).toBe('[Filtered]')
-    expect(withholdText(talkativeEvent())).toStrictEqual(SAID_NOTHING)
-  })
-
-  it('adds no exception to an event without one, and leaves the event it was given alone', () => {
-    const event: Sentry.ErrorEvent = { type: undefined, message: 'text', level: 'error' }
-
-    expect(withholdText(event)).toStrictEqual({ type: undefined, level: 'error' })
-    expect(event.message).toBe('text')
-  })
-})
-
 describe('startSentry', () => {
   it.each([
     ['no DSN', {}],
@@ -112,17 +98,36 @@ describe('startSentry', () => {
 
     reporter.startSentry({ DSN, NODE_ENV: 'staging' })
 
-    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({ maxIncomingRequestBodySize: 'none' })
+    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({
+      maxIncomingRequestBodySize: 'none',
+      trackIncomingRequestsAsSessions: false
+    })
     expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'none' })
     expect(sentry.init).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         dsn: DSN,
         environment: 'staging',
-        integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
+        integrations: expect.any(Function) as unknown,
         enableLogs: false,
         enableMetrics: false
       })
     )
+  })
+
+  it('keeps the shared integrations and the silent rejection handler, and drops the process session of the SDK', () => {
+    const { reporter, sentry } = fakeReporter()
+
+    reporter.startSentry({ DSN, NODE_ENV: 'staging' })
+
+    const [[options]] = sentry.init.mock.calls as unknown as [
+      [{ integrations: (defaults: { name: string }[]) => { name: string }[] }]
+    ]
+
+    expect(options.integrations([{ name: 'ProcessSession' }, { name: 'Console' }])).toStrictEqual([
+      { name: 'Console' },
+      { name: 'Http' },
+      { name: 'OnUnhandledRejection' }
+    ])
   })
 })
 
@@ -388,6 +393,8 @@ describe('with the real SDK', () => {
   let consoleWarn: MockInstance<typeof console.warn>
 
   beforeAll(() => {
+    // A release in the environment (a CI run has `GITHUB_SHA`) is what makes the SDK count every request as a session.
+    vi.stubEnv('SENTRY_RELEASE', 'a-release-the-environment-names')
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   })
@@ -395,6 +402,7 @@ describe('with the real SDK', () => {
   afterAll(async () => {
     await Sentry.close()
     for (const event of processEvents) for (const listener of added(event)) process.removeListener(event, listener)
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
   })
 
@@ -434,10 +442,31 @@ describe('with the real SDK', () => {
     const sent = JSON.stringify(envelopes)
 
     expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: WITHHELD }] } })
+    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: '[Filtered]' }] } })
     expect(sent).not.toContain('Tr0ub4dor')
     expect(sent).not.toContain(leaked)
     expect(sent).not.toContain(access)
+  })
+
+  // ADR-028: errors and nothing else. A session is sent apart from the events, so it is the envelopes that are read.
+  it('sends events alone: no session for a served request, none for the process', async () => {
+    const service = await startTestService()
+
+    try {
+      expect((await service.call('query { ping }')).status).toBe(401)
+    } finally {
+      await service.close()
+    }
+
+    await Sentry.flush(FLUSH_TIMEOUT_MS)
+
+    const types = (envelopes as [unknown, [{ type: string }, unknown][]][]).flatMap(([, items]) =>
+      items.map(([header]) => header.type)
+    )
+
+    // A client report is the SDK's count of what it dropped, by category: no text.
+    expect(types).not.toEqual([])
+    expect(types.filter((type) => type !== 'event' && type !== 'client_report')).toEqual([])
   })
 
   it('captures an unhandled rejection without printing it', async () => {

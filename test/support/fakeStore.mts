@@ -114,6 +114,17 @@ export class FakeStore implements SessionStore {
     return this.run('sMembers', [key], () => [...(this.sets.get(key) ?? [])])
   }
 
+  /** `SET NX`, the claim a change of the Keygrip record takes on its version: the one form of `SET` anything here issues. */
+  set(key: string, value: string): Promise<string | null> {
+    return this.run('set', [key, value], () => {
+      if (this.hashes.has(key) || this.sets.has(key)) return null
+
+      this.sets.set(key, new Set([value]))
+
+      return 'OK'
+    })
+  }
+
   del(key: string): Promise<number> {
     return this.run('del', [key], () => {
       const existed = this.hashes.delete(key) || this.sets.delete(key)

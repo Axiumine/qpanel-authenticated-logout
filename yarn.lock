@@ -297,14 +297,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@axiumine/qpanel-common@npm:^0.16.0":
-  version: 0.16.0
-  resolution: "@axiumine/qpanel-common@npm:0.16.0"
+"@axiumine/qpanel-common@npm:^0.17.3":
+  version: 0.17.3
+  resolution: "@axiumine/qpanel-common@npm:0.17.3"
   dependencies:
     "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/ed5fe38e2f13d176793c3db1755a908dc6a13e0ac3194dc5ba2f5055610fcb1b58b988df012f944c45e63ea3fcad984d341fc829ac829afa38bdf98e4bee0d2e
+  checksum: 10c0/a1ce3129f272b736ca6e9c92d74fc4f69b92e724947e4eaabef2155929e65f77dc1584b61ea8035bb73d26fe67a55f14385d3ac8c1c80868e2d9d3f4adb16b3b
   languageName: node
   linkType: hard
 
@@ -2039,16 +2039,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:*":
-  version: 26.6.11
-  resolution: "@types/node@npm:26.6.11"
-  dependencies:
-    undici-types: "npm:~8.9.0"
-  checksum: 10c0/9771f1140557ee98f65de05fdc50a4da8d0e602bbbedf206b41f679f95fb52c9a39d854ad813dc3e4f1fb9a4c22f1b4d324607eb299670c515d3ab093701e815
-  languageName: node
-  linkType: hard
-
-"@types/node@npm:^26.6.12":
+"@types/node@npm:*, @types/node@npm:^26.6.12":
   version: 26.6.12
   resolution: "@types/node@npm:26.6.12"
   dependencies:
@@ -3956,17 +3947,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"minimatch@npm:^11.0.1, minimatch@npm:^11.0.5":
-  version: 11.0.9
-  resolution: "minimatch@npm:11.0.9"
-  dependencies:
-    "@isaacs/nonrecursive-glob-match": "npm:^1.1.0"
-    brace-expansion: "npm:^5.0.12"
-  checksum: 10c0/17c8b5caebaa8c1ecc1c6d58028d192f0e94ebe03976bb9f348920c107cde3185614f74543fe40dfc79ecf0bd74158b816633fc9a8f66da32c0d5327ecbb91e9
-  languageName: node
-  linkType: hard
-
-"minimatch@npm:^11.0.9":
+"minimatch@npm:^11.0.1, minimatch@npm:^11.0.10, minimatch@npm:^11.0.5":
   version: 11.0.10
   resolution: "minimatch@npm:11.0.10"
   dependencies:
@@ -4425,7 +4406,7 @@ __metadata:
     "@apollo/server": "npm:^5.5.1"
     "@as-integrations/koa": "npm:^3.0.0"
     "@axiumine/koa-utils": "npm:^12.0.0"
-    "@axiumine/qpanel-common": "npm:^0.16.0"
+    "@axiumine/qpanel-common": "npm:^0.17.3"
     "@eslint/js": "npm:^10.0.1"
     "@sentry/node": "npm:10.78.0"
     "@stryker-mutator/core": "npm:^10.1.1"

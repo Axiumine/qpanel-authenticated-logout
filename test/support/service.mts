@@ -1,7 +1,14 @@
 import { randomBytes } from 'node:crypto'
 
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
-import { KEYGRIP_ALGORITHM, readKek, readKeygrip, rotateKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import {
+  KEYGRIP_ALGORITHM,
+  type KeygripCasStore,
+  readKek,
+  readKeygrip,
+  rotateKeygrip,
+  seedKeygrip
+} from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace, type SigningKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { createSession, type SessionTokens } from '@axiumine/qpanel-common/session/lifecycle'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
@@ -14,6 +21,9 @@ import { TEST_SIGNER, TEST_VERIFY_KEY } from './sessionKeys.mts'
 
 /** The admin every test session belongs to: qpanel-common's `ADMIN_ID`, a string as in `session.adminId`. */
 export { ADMIN_ID }
+
+/** The commands of the service, and `SET NX` and `DEL`, which seeding and rotating the Keygrip record take. */
+export type TestStore = SessionStore & KeygripCasStore
 
 /** What a GraphQL response carries, as far as these tests read it. */
 export interface GraphQLReply {
@@ -45,7 +55,7 @@ export interface CallOptions {
 export interface TestService {
   service: Service
   url: string
-  store: SessionStore
+  store: TestStore
   /**
    * The keys of the run, with the signer the tests write sessions with (`login`, `rotateSession`). The service itself is given the
    * public key only (`SESSION_VERIFY_KEY`): it reads and ends sessions, it cannot write one.
@@ -63,7 +73,7 @@ export interface TestService {
 
 export interface TestServiceOptions {
   /** The Redis client. Default: a fresh `FakeStore`. */
-  store?: SessionStore
+  store?: TestStore
   /** The `REDIS_KEY` of the run. Default: a unique one under `qpanel_dev:test:`. */
   prefix?: string
   production?: boolean
@@ -73,6 +83,8 @@ export interface TestServiceOptions {
   rotations?: number
   /** Receives the original of an unexpected error instead of `errors`. */
   onError?: (error: unknown) => void
+  /** How often the service reads the Keygrip record again. Default: the service's own. */
+  keygripPollMs?: number
 }
 
 let counter = 0
@@ -137,6 +149,7 @@ export async function startTestService(options: TestServiceOptions = {}): Promis
   const service = await startService({
     config,
     store,
+    ...(options.keygripPollMs === undefined ? {} : { keygripPollMs: options.keygripPollMs }),
     onError:
       options.onError ??
       ((error) => {
