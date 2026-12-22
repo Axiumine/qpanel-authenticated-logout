@@ -2,6 +2,7 @@ import { createServer } from 'node:net'
 
 import { KeygripError } from '@axiumine/qpanel-common/session/errors'
 import {
+  createKeygripRing,
   KEYGRIP_ALGORITHM,
   KEYGRIP_POLL_MS,
   listKeygripHolders,
@@ -10,12 +11,25 @@ import {
   seedKeygrip
 } from '@axiumine/qpanel-common/session/keygrip'
 import Keygrip from 'keygrip'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, type Mock, vi } from 'vitest'
 
 import { createKeygrip } from '../../src/app.mts'
 import { SERVICE_NAME, startService } from '../../src/service.mts'
 import { FakeStore } from '../support/fakeStore.mts'
 import { get, startTestService, testConfig, uniquePrefix } from '../support/service.mts'
+
+// The real key ring, its `stop` watched: it ends a timer, which nothing else shows.
+vi.mock('@axiumine/qpanel-common/session/keygrip', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@axiumine/qpanel-common/session/keygrip')>()
+  const watchedRing = vi.fn((...args: Parameters<typeof original.createKeygripRing>) => {
+    const ring = original.createKeygripRing(...args)
+    vi.spyOn(ring, 'stop')
+
+    return ring
+  })
+
+  return { ...original, createKeygripRing: watchedRing }
+})
 
 describe('startService', () => {
   it('listens on the port the system chooses for 0, answers health, and releases the port on close', async () => {
@@ -169,6 +183,15 @@ describe('the Keygrip watch', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
 
     expect(store.calls).toEqual([])
+  })
+
+  it('ends the wait of the key ring with the service', async () => {
+    vi.mocked(createKeygripRing).mockClear()
+    const svc = await startTestService()
+
+    await svc.close()
+
+    expect((vi.mocked(createKeygripRing).mock.results[0]?.value as { stop: Mock }).stop).toHaveBeenCalledOnce()
   })
 
   it('reads again no sooner than KEYGRIP_POLL_MS unless it is told otherwise', async () => {
