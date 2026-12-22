@@ -8,7 +8,7 @@
   "engines": {
     "node": "^26.13.1"
   },
-  "packageManager": "yarn@4.18.1",
+  "packageManager": "yarn@4.18.1+sha512.b2e1e7524f654f2749d32b4ebcb4622473cb5bcbc485df2007e12a154e50162a4d795526768bc5f5b8f81717bfd79deb2472813d86fb5ae2eb551fa9c872b08f",
   "scripts": {
     "dev": "node --watch src/index.mts",
     "start": "node src/index.mts",
@@ -27,7 +27,7 @@
     "@apollo/server": "^5.5.1",
     "@as-integrations/koa": "^3.0.0",
     "@axiumine/koa-utils": "^12.0.0",
-    "@axiumine/qpanel-common": "^0.16.0",
+    "@axiumine/qpanel-common": "^0.17.3",
     "@sentry/node": "10.78.0",
     "graphql": "^16.15.0",
     "keygrip": "^1.1.0",
@@ -56,7 +56,7 @@
     "vitest": "^5.1.2"
   },
   "resolutions": {
-    "minimatch@npm:~10.2.4": "npm:^11.0.9",
+    "minimatch@npm:~10.2.4": "npm:^11.0.10",
     "qs@npm:6.15.1": "npm:^6.17.1",
     "tar@npm:^7.5.7": "npm:^8.0.5",
     "@graphql-tools/utils@npm:^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2": "npm:^12.1.0"

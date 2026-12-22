@@ -8,7 +8,7 @@ Contents: [Layout and reference](#layout-and-reference) · [Sessions and Redis](
 
 The reference project is the blueprint's logout service; when this file and the repo's `CLAUDE.md` are silent, do what it does.
 
-Contents of `src/`: `src/app.mts` (Koa stack, Apollo, health), `src/auth.mts` (the bearer token and its session), `src/schema.mts` (the operations), `src/refreshCookie.mts` (read and clear the cookie), `src/errors.mts` (what an error may say), `src/config.mts` and `src/env.mts` (environment), `src/service.mts` (boot), `src/shutdown.mts`, `src/index.mts` (process wiring, exempt from coverage and mutation).
+Contents of `src/`: `src/app.mts` (Koa stack, Apollo, health), `src/auth.mts` (the bearer token and its session), `src/schema.mts` (the operations), `src/refreshCookie.mts` (read and clear the cookie), `src/errors.mts` (what an error may say), `src/config.mts` and `src/env.mts` (environment), `src/service.mts` (boot, Keygrip watch), `src/shutdown.mts`, `src/index.mts` (process wiring, exempt from coverage and mutation).
 
 ## Sessions and Redis
 
@@ -22,13 +22,15 @@ Contents of `src/`: `src/app.mts` (Koa stack, Apollo, health), `src/auth.mts` (t
 
 ⚠️ **The cookie is cleared whatever fails**: in a `finally`, and in `auth.mts` when the access session cannot be read before any operation runs. A Redis failure half-way must not leave a live `refresh_token` in a browser that asked to log out. `signed: true` is explicit because `refresh_token.sig` is the other half of what the browser holds.
 
-⚠️ **The Keygrip keys are read once, at boot** (`readKeygrip`), and a service that cannot read the record does not start. The algorithm is qpanel-common's `KEYGRIP_ALGORITHM` (`session/keygrip`), the one every service signs with; `createKeygrip` is the one place here that uses it.
+⚠️ **A service that cannot read the Keygrip record at boot does not start** (`readKeygrip`). The algorithm is qpanel-common's `KEYGRIP_ALGORITHM` (`session/keygrip`), the one every service signs with; `createKeygrip` is the one place here that uses it.
+
+⚠️ **One `Keygrip` for the life of the service.** `keygrip` keeps a reference to the array it is given, and `createKeygripRing` of qpanel-common replaces its content when `watchKeygrip` hands over a new key set. Never copy that array or build a second `Keygrip`: a rotation would stop reaching the cookies. A key younger than `KEYGRIP_SIGN_DELAY_MS` verifies and does not sign, and the watch does not call again when the delay ends: the timer of the ring does.
 
 ## Errors, logging and Sentry
 
 ⚠️ **Nothing of an unexpected error reaches a response.** Only a `GraphQLError` (koa-utils `throw*`) and a 4xx of a middleware may speak (`failureOf`), and `guarded` wraps every resolver. A Redis error is a generic 500; the original goes to `onError`, which prints one line: name and message, never the cause or a stack. Never log or put in an error a token, a cookie, a key or a value of the environment.
 
-⚠️ **Sentry gets no error text, and a process error is one line.** Unexpected errors go only through `src/report.mts` (one log line and, with a `DSN`, Sentry): no tag, no extra, nothing of the request. `withholdText` removes every text, the request and the user before qpanel-common's scrubber (`TODO(common)`), and transactions are dropped. `reporter.watch(process)` owns uncaught errors: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps `stopOnTerminationSignals: false`.
+⚠️ **Sentry gets no error text, and a process error is one line.** Unexpected errors go only through `src/report.mts` (one log line and, with a `DSN`, Sentry): no tag, no extra, nothing of the request. `withholdText` of qpanel-common removes every text, the request and the user before its scrubber, transactions are dropped, and no session is sent: `withoutSessionIntegrations` takes out the process session, so `integrations` must stay a function (a test reads the envelope types). `reporter.watch(process)` owns uncaught errors: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps `stopOnTerminationSignals: false`.
 
 ## Running the tests
 

@@ -53,8 +53,13 @@ Ends the presented access token first and on its own, then every refresh session
 `refresh_token` and its signature `refresh_token.sig`, both expired (`Thu, 01 Jan 1970`), with the attributes the refresh service
 sets them with (`refreshTokenOptions` of koa-utils): `path=/`, `httponly`, `samesite=strict`. `Secure` is added at the edge by
 nginx. A cookie is only removed by a `Set-Cookie` with the same name, path and domain, which is why the options are the same
-object. The Keygrip keys come from the wrapped record in Redis (`<REDIS_KEY>keygrip`), unwrapped with `KEYGRIP_KEK` and read
-**once at boot**: a rotation takes effect when the service restarts. A service that cannot read the record does not start.
+object. The Keygrip keys come from the wrapped record in Redis (`<REDIS_KEY>keygrip`), unwrapped with `KEYGRIP_KEK`. A service
+that cannot read the record at boot does not start.
+
+A rotation needs no restart: the record is read again every 10 seconds (`KEYGRIP_POLL_MS`), a new key verifies as soon as it is
+read and signs 60 seconds after it was created (`KEYGRIP_SIGN_DELAY_MS`), and a retired key stops verifying. A read that fails is
+logged and keeps the last keys. `yarn keygrip status` in `qpanel-db-setup` lists the version each service holds. A new
+`KEYGRIP_KEK` comes from the environment, so it still needs a restart.
 
 ## Endpoints
 
@@ -105,9 +110,10 @@ The hooks and the tests never ask Infisical: they read the shell and the env fil
 
 Every unexpected error (a masked `500`, a shutdown that failed, an uncaught exception or rejection, a boot that failed) goes through
 `src/report.mts`: one line on stderr and, with a `DSN`, the error to Sentry. A refusal (a `4xx`) is never sent. The options and the
-scrubber are qpanel-common's (`observability/sentry`), and `src/report.mts` takes the text out of every error event first: **no
+scrubber are qpanel-common's (`observability/sentry`), whose `withholdText` takes the text out of every error event first: **no
 exception message, message, extra, breadcrumb, request, user or transaction leaves the service**, only the class of the error, the
-stack frames and the runtime. The service adds no tag, extra or request data. koa-utils' Redis client reports its own connection
+stack frames and the runtime. No session is sent, neither for a request nor for the process. The service adds no tag, extra or
+request data. koa-utils' Redis client reports its own connection
 errors through the same SDK, so they lose their text too. `NODE_ENV` is the Sentry environment. A process about to exit waits at
 most 2 s for the events still held.
 

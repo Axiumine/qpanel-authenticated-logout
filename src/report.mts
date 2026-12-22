@@ -1,37 +1,10 @@
 import type { EventEmitter } from 'node:events'
 
-import { buildSentryOptions } from '@axiumine/qpanel-common/observability/sentry'
+import { buildSentryOptions, withholdText, withoutSessionIntegrations } from '@axiumine/qpanel-common/observability/sentry'
 import type * as Sentry from '@sentry/node'
 
 /** How long a process about to exit waits for the Sentry events it still holds. */
 export const FLUSH_TIMEOUT_MS = 2000
-
-/** What replaces the message of every exception that is sent. */
-export const WITHHELD = '[Filtered]'
-
-// TODO(common): move `withholdText` into qpanel-common (`observability/sentry`), in place of every service's copy.
-/**
- * An event without anything an error or a library said in words, and without the request and the user: no message of an
- * exception, no message, extra or breadcrumb. What is left says what kind of failure it was and where: the exception's class, the
- * stack frames, the runtime (parent ADR-028).
- *
- * ⚠️ **qPanel is a credential vault, so no error text is sent.** A message can quote whatever the service was handed, and
- * qpanel-common's scrubber removes only what has a name or a shape it knows: a bare password has neither.
- */
-export function withholdText(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
-  const sent: Sentry.ErrorEvent = { ...event }
-  const values = event.exception?.values
-
-  delete sent.message
-  delete sent.logentry
-  delete sent.extra
-  delete sent.breadcrumbs
-  delete sent.request
-  delete sent.user
-  if (values !== undefined) sent.exception = { values: values.map((exception) => ({ ...exception, value: WITHHELD })) }
-
-  return sent
-}
 
 /** What the service uses of `@sentry/node`, and nothing else: `src/index.mts` hands in the SDK, a test its own. */
 export type SentryApi = Pick<
@@ -88,9 +61,10 @@ function nameAndCode(error: unknown): string {
  * The service's one way out for an unexpected error: the log always, Sentry when `DSN` is set. An expected refusal (a 4xx)
  * never comes here (`createApp`, `guarded`).
  *
- * ⚠️ **Only the error goes to Sentry**: no tag, no extra, nothing of the request. `withholdText` takes every word out of the
- * event, whoever captured it (this service, koa-utils' Redis client, the SDK's own handlers), before qpanel-common's scrubber
- * reads it. Without a DSN the SDK is never initialised, and its capture and flush do nothing.
+ * ⚠️ **Only the error goes to Sentry**: no tag, no extra, nothing of the request. `withholdText` of qpanel-common takes every
+ * word out of the event, whoever captured it (this service, koa-utils' Redis client, the SDK's own handlers), before the scrubber
+ * reads it (parent ADR-028), and no session is sent: neither one for a request nor the one of the process. Without a DSN the SDK
+ * is never initialised, and its capture and flush do nothing.
  *
  * ⚠️ **`watch` is what ends the process on an error nothing caught, and the SDK's own handlers print nothing.** Its rejection
  * handler is told `mode: 'none'` (by default it writes the stack to stderr) and its exception handler stays quiet because `watch`
@@ -129,7 +103,7 @@ export function createReporter({ sentry, write, exit }: ReporterDeps): Reporter 
 
       sentry.init({
         ...options,
-        integrations: [...options.integrations, quietRejections],
+        integrations: (defaults) => [...withoutSessionIntegrations(defaults), ...options.integrations, quietRejections],
         beforeSend: (event) => options.beforeSend(withholdText(event)),
         // No tracing: `SENTRY_TRACES_SAMPLE_RATE` alone would turn it on, and `withholdText` never reads a transaction.
         beforeSendTransaction: () => null
