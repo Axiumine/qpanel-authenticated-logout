@@ -48,11 +48,11 @@ A linked worktree needs no env file of its own (parent ADR-029): when it has non
 
 ## Vitest and the graphql copy
 
-⚠️ **`graphql` must be one copy under vitest.** `vitest.config.mts` aliases it to its CommonJS entry, because vite would otherwise hand the tests the `.mjs` build while Apollo and koa-utils get the CJS one: `instanceof GraphQLError` is false and Apollo refuses the schema ("from another module or realm"). Do not remove the alias, and do not inline koa-utils instead: it imports the optional peer `dotenv` through a dynamic import vite cannot resolve. Plain Node has one copy; this exists under vitest only.
+⚠️ **`graphql` must be one copy under vitest.** graphql 17 ships a development build and a production one: vite takes the development one for what it transforms, Node the production one for Apollo and koa-utils, so `instanceof GraphQLError` is false across them and Apollo refuses the schema ("from another module or realm"). `vitest.config.mts` aliases the bare name to the file Node resolves. Do not remove the alias, and do not inline koa-utils instead: it imports the optional peer `dotenv` through a dynamic import vite cannot resolve. Plain Node has one copy; this exists under vitest only.
 
 ## Dependencies
 
-⚠️ **`package.json` carries one `resolutions` entry, and trivy is why.** `@apollo/server` 5.5.2 allows `@graphql-tools/utils` only as `^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2`, and every version in that range has a HIGH advisory (CVE-2026-114604 and CVE-2026-104852; the fix is 12.0.2 and later), which the pre-push trivy gate refuses. The entry moves that one descriptor to `^12.1.0`, the version Apollo's own `@graphql-tools/merge` and `schema` already run on here. This service passes Apollo a ready schema and uses no `@defer` or `@stream`, so the vulnerable code is not reached either way. Drop the entry the day Apollo widens its range.
+⚠️ **`@as-integrations/koa` 3.0.0 still names Apollo Server 5 as its peer**, so `yarn install` warns. It runs on Apollo Server 6 and the HTTP tests cover it; do not pin Apollo back for the warning.
 
 ## Gates
 
