@@ -1,6 +1,7 @@
 # qpanel-authenticated-logout
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-authenticated-logout/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-authenticated-logout)
+[![OpenSSF Best Practices of qPanel](https://www.bestpractices.dev/projects/17444/badge)](https://www.bestpractices.dev/projects/17444)
 
 qPanel's logout service: Koa 3, Apollo Server 6, GraphQL over `POST`, port **4144**. It ends the admin's session and clears the
 refresh cookie. Redis only: a logout is a delete (ADR-006), so there is no PostgreSQL connection and no audit event.
