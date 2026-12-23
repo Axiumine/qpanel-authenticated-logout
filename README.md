@@ -144,13 +144,14 @@ interface, like the other services: nginx is the edge.
   made by qpanel-common's `createSession`, and once through the Redis client of koa-utils, the one `src/index.mts` uses. It needs
   the `REDIS_*` variables, loaded from the env files like the service does. In CI the cluster is a throwaway container.
 
-The hooks run no test (owner, 2026-12-22): `pre-commit` is the secret guard and lint, `pre-push` semgrep, trivy, lint and types.
-CI (`gates.yml`) runs `yarn test:cov` on every pull request and on `main`, and `yarn test:mutation` on a `v*` tag only; run
+The hooks run no test and no scan: `pre-commit` is the secret guard and lint of the staged files, `pre-push` lint and types.
+CI (`gates.yml`) runs semgrep, trivy and `yarn test:cov` on every pull request and on `main`, and `yarn test:mutation` on a `v*` tag only; run
 `yarn test:cov` yourself before a push. Never run `yarn test:mutation` by hand. Qodana runs once per release in CI (parent
 ADR-057); there is no local Qodana gate.
+A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
-A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
-trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` runs lint
+alone, CI semgrep, trivy and lint (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
 
 ## Security
 
