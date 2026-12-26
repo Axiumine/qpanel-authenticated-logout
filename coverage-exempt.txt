@@ -9,8 +9,4 @@
 # green, which is the failure this file exists to close. One line per file is the cost, and it is the point: an untestable source
 # file becomes a visible decision.
 
-# The process wiring: it loads the env files, imports koa-utils' Redis client (which builds itself from the environment when its
-# module loads), calls startService and installs the signal handlers and exit codes. Everything it decides lives in config.mts,
-# env.mts, service.mts and shutdown.mts, which ARE covered and ARE mutated. Covering the wiring takes a test that spawns the
-# process only to assert on its exit code. stryker.config.mjs leaves it out for the same reason.
-src/index.mts
+# No file is exempt: the process wiring has tests too (test/unit/index.test.mts).

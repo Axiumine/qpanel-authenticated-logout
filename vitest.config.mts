@@ -41,13 +41,8 @@ export default defineConfig({
        * scripts/coverage-audit.mjs, which runs after vitest in `yarn test:cov`, proves the list is complete.
        */
       include: ['src/**/*.mts'],
-      /*
-       * src/index.mts is the process wiring: it loads the env files, imports koa-utils' Redis client, calls startService and
-       * installs the signal handlers. Everything it decides lives in the modules it calls, which ARE covered. Named file by
-       * file, never as a glob, so the next file added under src/ cannot be exempted by accident. coverage-exempt.txt names it
-       * too, and the audit fails when the two lists disagree.
-       */
-      exclude: ['src/index.mts'],
+      // No `exclude`: the process wiring (src/index.mts) has tests too, which import it in-process with what it wires faked.
+      // A file that could never have one would also be named in coverage-exempt.txt.
       reporter: ['text', 'text-summary', 'html', 'lcov'],
       thresholds: { 100: true }
     }
