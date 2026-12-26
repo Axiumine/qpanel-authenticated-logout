@@ -33,14 +33,6 @@ export default {
    * sandbox to this repo (test/support/env.mts).
    */
   ignorePatterns: ['.qodana', 'coverage', '.env', '.env.*'],
-  mutate: [
-    'src/**/*.mts',
-    /*
-     * src/index.mts is the process wiring: it loads the env files, imports koa-utils' Redis client, calls startService and
-     * installs the signal handlers. Everything it decides lives in the modules it calls, which ARE mutated. Killing a mutant
-     * in the wiring would take a test that spawns the process only to assert on its exit code. vitest.config.mts leaves it
-     * out of coverage for the same reason.
-     */
-    '!src/index.mts'
-  ]
+  // Everything the service ships, its process wiring (src/index.mts) included.
+  mutate: ['src/**/*.mts']
 }

@@ -8,7 +8,7 @@ Contents: [Layout and reference](#layout-and-reference) · [Sessions and Redis](
 
 The reference project is the blueprint's logout service; when this file and the repo's `CLAUDE.md` are silent, do what it does.
 
-Contents of `src/`: `src/app.mts` (Koa stack, Apollo, health), `src/auth.mts` (the bearer token and its session), `src/schema.mts` (the operations), `src/refreshCookie.mts` (read and clear the cookie), `src/errors.mts` (what an error may say), `src/config.mts` and `src/env.mts` (environment), `src/service.mts` (boot, Keygrip watch), `src/shutdown.mts`, `src/index.mts` (process wiring, exempt from coverage and mutation).
+Contents of `src/`: `src/app.mts` (Koa stack, Apollo, health), `src/auth.mts` (the bearer token and its session), `src/schema.mts` (the operations), `src/refreshCookie.mts` (read and clear the cookie), `src/errors.mts` (what an error may say), `src/config.mts` and `src/env.mts` (environment), `src/service.mts` (boot, Keygrip watch), `src/shutdown.mts`, `src/index.mts` (process wiring, covered and mutated through `test/unit/index.test.mts`).
 
 ## Sessions and Redis
 

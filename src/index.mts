@@ -1,7 +1,6 @@
 // The one entry point: `yarn start` and `yarn dev` run this file, which Node executes as it is (type stripping). Everything it
-// decides lives in the modules it calls, which are tested; what is left here is the wiring to the process (env files, Infisical,
-// the Redis client of koa-utils, the Sentry SDK, signals and exit codes), and coverage-exempt.txt and stryker.config.mjs name
-// it for that reason.
+// decides beyond the wiring to the process (env files, Infisical, the Redis client of koa-utils, the Sentry SDK, signals and exit
+// codes) lives in the modules it calls; test/unit/index.test.mts holds the wiring itself.
 import * as Sentry from '@sentry/node'
 
 import { readConfig } from './config.mts'
