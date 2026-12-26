@@ -224,24 +224,34 @@ jobs:
           set -euo pipefail
           image='redis:8.10.3@sha256:91cc9227bca4d2f717b1ad33d2ebba8127c16b0c2ca731dd9e6010d7629227a5'
           prefix="qpanel-ci-redis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          base=$((12000 + (GITHUB_RUN_ID % 100) * 10))
-          {
-            echo "REDIS_CI_PREFIX=$prefix"
-            echo "REDIS_CI_BASE=$base"
-          } >> "$GITHUB_ENV"
+          echo "REDIS_CI_PREFIX=$prefix" >> "$GITHUB_ENV"
 
-          docker run -d --name "$prefix" \
-            -p "127.0.0.1:$((base + 1)):$((base + 1))" -p "127.0.0.1:$((base + 2)):$((base + 2))" -p "127.0.0.1:$((base + 3)):$((base + 3))" \
-            "$image" sh -c '
-              for i in 1 2 3; do
-                port=$(($0 + i))
-                printf "%s\n" "port $port" "bind 0.0.0.0" "protected-mode no" "cluster-enabled yes" \
-                  "cluster-announce-ip 127.0.0.1" "cluster-config-file /data/nodes-$port.conf" "cluster-node-timeout 5000" \
-                  "appendonly no" "save \"\"" "requirepass $1" "masterauth $1" > "/tmp/redis-$port.conf"
-                redis-server "/tmp/redis-$port.conf" &
-              done
-              wait
-            ' "$base" "$CI_REDIS_PASSWORD" > /dev/null
+          # The ports come from the run id. Another job of this host, or a container a killed job left, may hold one of them
+          # ("address already in use"): then the next block of ten is tried.
+          for try in $(seq 0 9); do
+            base=$((12000 + (GITHUB_RUN_ID + try) % 100 * 10))
+            if docker run -d --name "$prefix" \
+              -p "127.0.0.1:$((base + 1)):$((base + 1))" -p "127.0.0.1:$((base + 2)):$((base + 2))" -p "127.0.0.1:$((base + 3)):$((base + 3))" \
+              "$image" sh -c '
+                for i in 1 2 3; do
+                  port=$(($0 + i))
+                  printf "%s\n" "port $port" "bind 0.0.0.0" "protected-mode no" "cluster-enabled yes" \
+                    "cluster-announce-ip 127.0.0.1" "cluster-config-file /data/nodes-$port.conf" "cluster-node-timeout 5000" \
+                    "appendonly no" "save \"\"" "requirepass $1" "masterauth $1" > "/tmp/redis-$port.conf"
+                  redis-server "/tmp/redis-$port.conf" &
+                done
+                wait
+              ' "$base" "$CI_REDIS_PASSWORD" > /dev/null; then
+              break
+            fi
+            docker rm -f -v "$prefix" > /dev/null 2>&1 || true
+            if [ "$try" = 9 ]; then
+              echo 'the Redis cluster did not start on any of ten port blocks' >&2
+              exit 1
+            fi
+            echo "::warning::the Redis cluster did not start on ports $((base + 1))-$((base + 3)): trying the next block"
+          done
+          echo "REDIS_CI_BASE=$base" >> "$GITHUB_ENV"
 
           for i in 1 2 3; do
             for attempt in $(seq 1 30); do
@@ -423,12 +433,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'ci'
         run: yarn test:mutation:ci
 
-      # The cluster is thrown away whatever happened above, cancelled and failed runs included.
-      - name: Remove the Redis cluster
+      # The datastores are thrown away whatever happened above, cancelled and failed runs included. `-v` takes the data volumes
+      # their images declare with them.
+      - name: Remove the throwaway datastore
         if: always()
         run: |
           if [ -n "${REDIS_CI_PREFIX:-}" ]; then
-            docker rm -f "$REDIS_CI_PREFIX" > /dev/null 2>&1 || true
+            docker rm -f -v "$REDIS_CI_PREFIX" > /dev/null 2>&1 || true
           fi
 
   # ---------------------------------------------------------------------------------------
