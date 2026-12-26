@@ -40,7 +40,8 @@ export default defineConfig({
        * 100% over a set that quietly excludes it. A non-null `include` force-lists every file at 0% until it has a test.
        * scripts/coverage-audit.mjs, which runs after vitest in `yarn test:cov`, proves the list is complete.
        */
-      include: ['src/**/*.mts'],
+      // scripts/ is what runs around the gates (the coverage audit): handwritten, so counted (parent ADR-094).
+      include: ['src/**/*.mts', 'scripts/**/*.mjs'],
       // No `exclude`: the process wiring (src/index.mts) has tests too, which import it in-process with what it wires faked.
       // A file that could never have one would also be named in coverage-exempt.txt.
       reporter: ['text', 'text-summary', 'html', 'lcov'],
