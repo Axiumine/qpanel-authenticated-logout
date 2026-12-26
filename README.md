@@ -145,8 +145,8 @@ interface, like the other services: nginx is the edge.
   the `REDIS_*` variables, loaded from the env files like the service does. In CI the cluster is a throwaway container.
 
 The hooks run no test and no scan: `pre-commit` is the secret guard and lint of the staged files, `pre-push` lint and types.
-CI (`gates.yml`) runs semgrep, trivy and `yarn test:cov` on every pull request and on `main`, and `yarn test:mutation` on a `v*` tag only; run
-`yarn test:cov` yourself before a push. Never run `yarn test:mutation` by hand. Qodana runs once per release in CI (parent
+CI (`gates.yml`) runs semgrep and trivy on every pull request, on `main` and on a tag, `yarn test:cov` on a pull request alone (parent
+ADR-096) and `yarn test:mutation` on a `v*` tag only; run `yarn test:cov` yourself before a push. Never run `yarn test:mutation` by hand. Qodana runs once per release in CI (parent
 ADR-057); there is no local Qodana gate.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
