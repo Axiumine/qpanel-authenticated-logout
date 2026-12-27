@@ -1,7 +1,7 @@
 // Property-based tests of the two credentials a request carries, the `Authorization` header and the signed cookie. Left out
 // of the mutation run on purpose (vitest.mutation.config.mts).
 import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import Keygrip from 'keygrip'
 import type { Context } from 'koa'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -41,8 +41,8 @@ describe('parseBearerAccessToken, for any Authorization header', () => {
   )
 
   // What is answered names a Redis key: nothing but an access token may.
-  it('answers nothing, or exactly the access token with a v4 uuid that follows `Bearer `', () => {
-    fc.assert(
+  it('answers nothing, or exactly the access token with a v4 uuid that follows `Bearer `', async () => {
+    await fc.assert(
       fc.property(header, (authorization) => {
         const token = parseBearerAccessToken(authorization)
 
@@ -87,8 +87,8 @@ describe('readRefreshToken, for any Cookie header', () => {
   const mode = fc.constantFrom('', 'migrate', 'true')
 
   // A throw would end a logout with a 500 and the session alive; another token would end a session nobody proved to hold.
-  it('never throws, and answers nothing or the token the key signed', () => {
-    fc.assert(
+  it('never throws, and answers nothing or the token the key signed', async () => {
+    await fc.assert(
       fc.property(fc.option(cookie, { nil: undefined, freq: 10 }), mode, (header, prefix) => {
         vi.stubEnv('REFRESH_COOKIE_HOST_PREFIX', prefix)
         const context = { request: { header: { cookie: header } } } as unknown as Context
