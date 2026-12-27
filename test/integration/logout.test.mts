@@ -111,7 +111,7 @@ describe('the real cluster, through qpanel-common sessions', () => {
     expect(await alive(accessKey(other))).toBe(true)
     expect(await alive(refreshKey(other))).toBe(true)
     await expect(
-      resolveRefreshSession(run.cluster as unknown as SessionStore, svc.keys, {
+      resolveRefreshSession(run.cluster, svc.keys, {
         refreshToken: `refresh:${tokens.refreshToken}`,
         readClaims: () => Promise.resolve({ email: 'admin@example.com' })
       })

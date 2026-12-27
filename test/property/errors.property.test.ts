@@ -2,7 +2,7 @@
 // purpose (vitest.mutation.config.mts).
 import { STATUS_CODES } from 'node:http'
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { GraphQLError } from 'graphql'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -25,8 +25,8 @@ const thrown = secret.chain((hidden) =>
 )
 
 describe('failureOf, for anything but a GraphQLError', () => {
-  it('answers a 4xx by its standard name, or the one internal failure, and nothing of what was thrown', () => {
-    fc.assert(
+  it('answers a 4xx by its standard name, or the one internal failure, and nothing of what was thrown', async () => {
+    await fc.assert(
       fc.property(thrown, ({ hidden, value }) => {
         const failure = failureOf(value)
 
@@ -61,7 +61,7 @@ describe('guarded, whatever its resolver throws', () => {
     const expected = await answerTo(new Error('baseline'), () => undefined)
 
     await fc.assert(
-      fc.asyncProperty(thrown, async ({ value }) => {
+      fc.property(thrown, async ({ value }) => {
         const onError = vi.fn()
 
         expect(await answerTo(value, onError)).toBe(expected)

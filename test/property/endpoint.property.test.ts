@@ -3,7 +3,7 @@
 // (vitest.mutation.config.mts).
 import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import type { SessionTokens } from '@axiumine/qpanel-common/session/lifecycle'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import Keygrip from 'keygrip'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -79,7 +79,7 @@ describe('a request with no access token', () => {
     expect(expected.status).toBe(401)
 
     await fc.assert(
-      fc.asyncProperty(authorization, forged, body, async (header, cookie, sent) => {
+      fc.property(authorization, forged, body, async (header, cookie, sent) => {
         const before = store.calls.length
 
         const reply = await svc.call('', { headers: { authorization: header }, cookie: cookieOf(cookie), body: sent })
@@ -98,7 +98,7 @@ describe('a request with a made-up access token and a forged cookie', () => {
 
   it('is answered below 500 and ends nothing of the live login', async () => {
     await fc.assert(
-      fc.asyncProperty(access, forged, body, async (token, cookie, sent) => {
+      fc.property(access, forged, body, async (token, cookie, sent) => {
         const reply = await svc.call('', { access: token ?? victim.refreshToken, cookie: cookieOf(cookie), body: sent })
 
         expect(reply.status).toBeLessThan(500)
@@ -128,7 +128,7 @@ describe('a body that cannot be parsed', () => {
 
   it('is answered with the name of the status and nothing of the body', async () => {
     await fc.assert(
-      fc.asyncProperty(broken, async ([mark, rest, open]) => {
+      fc.property(broken, async ([mark, rest, open]) => {
         const reply = await svc.call('', { access: '27119032-9043-4a9f-bd4c-9d06fd576290', body: `${open}${mark}${rest}` })
 
         expect(reply.status).toBe(400)

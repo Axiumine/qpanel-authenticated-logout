@@ -1,6 +1,6 @@
 // Property-based tests of the environment as the service reads it: a configuration or a refusal, and a refusal never quotes a
 // value. Left out of the mutation run on purpose (vitest.mutation.config.mts).
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { type Config, readConfig, REQUIRED_ENV_VARS } from '../../src/config.mts'
@@ -34,8 +34,8 @@ const environment = fc
   }))
 
 describe('readConfig, for any environment', () => {
-  it('answers a usable port, keyspace and key, or throws an Error that quotes no value', () => {
-    fc.assert(
+  it('answers a usable port, keyspace and key, or throws an Error that quotes no value', async () => {
+    await fc.assert(
       fc.property(environment, (env) => {
         let config: Config
         try {
