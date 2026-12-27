@@ -17,8 +17,9 @@
 #
 # ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
 #
-# SAST, advisories, lint and types run here, then the tests: no hook runs a scan or a test. Qodana is the job of its own
-# below, on a tag. `yarn test:contract` is declared by qpanel-common alone, and its gates.yml runs it.
+# SAST, advisories, lint and types run here, then the tests: no hook runs a scan or a test. On a `v*` tag the order is the job
+# `gates` (the guard, SAST, advisories, lint, types), then `qodana`, then `mutation` (parent ADR-101): mutation testing starts only
+# once Qodana passed. `yarn test:contract` is declared by qpanel-common alone, and its gates.yml runs it.
 #
 # ⚠️ This copy is NOT byte-identical to the other services' one: the integration suite
 # (`test/integration/`, part of `yarn test:cov` and `yarn test:mutation`) runs the logout
@@ -29,6 +30,7 @@
 # the ACL rules are the ones of qpanel-db-setup's `redis/bootstrap-acl.sh`: keep them in step by
 # hand. Docker is allowed in CI for exactly this (throwaway test datastores). Every password below
 # is a throwaway one, made up for a cluster that exists for the length of this job.
+# The `mutation` job of a tag starts the same, by the same steps.
 #
 # This service has no PostgreSQL (a logout is a Redis delete) and needs no migrations, so no
 # database service container and no `sql/bootstrap.sql` step. It needs no `KEYGRIP_KEK` either:
@@ -100,18 +102,16 @@ jobs:
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
     runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
-    # ⚠️ 120: an exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which
-    # reads like somebody pressed a button rather than like a budget running out. Mutation is the
-    # slow gate, and a runner can be several times slower at Stryker than the workstation the
-    # local pre-push figures come from. This stays a cap and not a removal: a hung job still
-    # dies, it does not run for six hours.
+    # ⚠️ An exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which reads like somebody pressed a
+    # button rather than like a budget running out. This stays a cap and not a removal: a hung job still dies.
     timeout-minutes: 120
     outputs:
       # On a tag: the pull request run whose coverage report the qodana job reads.
       coverage_run: ${{ steps.tested.outputs.coverage_run }}
     env:
-      # The datastores are started for the tests of a pull request and for the mutation run of a tag, never on a push to main.
-      DATASTORES: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
+      # The datastores of this job serve the tests of a pull request. On a push to main and on a tag no step here starts,
+      # fills or uses them: the `mutation` job of a tag starts its own.
+      DATASTORES: ${{ github.event_name == 'pull_request' }}
       # Throwaway values for a cluster that lives and dies with this job. They are not secrets and are
       # never used anywhere else.
       CI_REDIS_PASSWORD: throwaway-redis-admin-password
@@ -120,21 +120,24 @@ jobs:
       # An earlier Qodana scan may have left an `.idea` here that the runner's own user may not delete (its job was stopped before
       # its last step, or ran before that step existed), and the checkout then fails. Root of a container may delete it: that one
       # folder, no network. Nothing runs when there is no such folder, or when the runner's user can delete it.
-      - name: Remove what an earlier scan left in the checkout
+      - &leftovers
+        name: Remove what an earlier scan left in the checkout
         run: |
           if [ -e .idea ] && ! rm -rf .idea 2> /dev/null; then
             docker run --rm --network none --user 0:0 -v "$GITHUB_WORKSPACE:/work" \
               busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d rm -rf /work/.idea
           fi
 
-      - name: Checkout code
+      - &checkout
+        name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The whole history: the documentation-only decision compares this commit with an older one.
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Is there a package yet
+      - &scaffold
+        name: Is there a package yet
         id: scaffold
         run: |
           if [ -f package.json ]; then
@@ -144,7 +147,8 @@ jobs:
             echo '::notice title=Pre-scaffold::No package.json yet, so there is nothing to install or gate. The steps below start once it exists.'
           fi
 
-      - name: Set up node
+      - &node
+        name: Set up node
         if: steps.scaffold.outputs.present == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -192,7 +196,8 @@ jobs:
       # integrity in that package-lock.json and installed with `npm ci` outside the
       # checkout. `npm ci` is what keeps the download pinned: a bare
       # `npm install -g corepack` is an unpinned one.
-      - name: Install corepack
+      - &corepack
+        name: Install corepack
         if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           cp .github/tools/package.json .github/tools/package-lock.json "$RUNNER_TEMP/"
@@ -205,7 +210,8 @@ jobs:
       # nothing about the lockfile under review. A Yarn 4 lockfile carries no
       # registry URL, so nothing needs rewriting out of it and this resolves from
       # npmjs.org.
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: yarn install --immutable
 
@@ -218,7 +224,8 @@ jobs:
       # collide: node ports BASE+1..3 inside 12000-12999, the range the runner's installer opens
       # (`--allow-host-port`); the cluster bus stays inside the container.
       # ---------------------------------------------------------------------------------------
-      - name: Start a three-master Redis cluster
+      - &redis-cluster
+        name: Start a three-master Redis cluster
         if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           set -euo pipefail
@@ -286,7 +293,8 @@ jobs:
       # are per node. The clients run inside the cluster's container because the runner host may lack redis-cli. The check after
       # it is the script's own DRYRUN: the prefix is allowed, another key is refused, and so is SCAN, which the tests'
       # cleanup must never need. The variables the tests read are exported last, and they name the user and nothing else.
-      - name: Create the qpanel_dev ACL user and point the tests at the cluster
+      - &redis-acl
+        name: Create the qpanel_dev ACL user and point the tests at the cluster
         if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           set -euo pipefail
@@ -332,7 +340,8 @@ jobs:
       # toolchain yet (qpanel-db-setup). Reading package.json keeps this file byte-identical
       # across the packages that share it instead of forking it per repository, and it is the
       # same reading the pre-commit and pre-push hooks do for a gate that is optional.
-      - name: Which gates does this package declare
+      - &scripts
+        name: Which gates does this package declare
         id: scripts
         if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
@@ -420,22 +429,10 @@ jobs:
         if: github.event_name == 'pull_request' && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'unit'
         run: yarn test:unit
 
-      - name: Gate 6 - mutation score 100 (yarn test:mutation)
-        # Mutation on a release tag only (owner, 2026-12-22).
-        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'full'
-        run: yarn test:mutation
-
-      # The same config with the datastore-only patterns dropped. The break threshold is still
-      # 100 and nothing is excused; `.githooks/pre-push` still runs the full config where the
-      # datastores are.
-      - name: Gate 6 - mutation score 100 on the hermetic subset (yarn test:mutation:ci)
-        # Mutation on a release tag only (owner, 2026-12-22).
-        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'ci'
-        run: yarn test:mutation:ci
-
       # The datastores are thrown away whatever happened above, cancelled and failed runs included. `-v` takes the data volumes
       # their images declare with them.
-      - name: Remove the throwaway datastore
+      - &cleanup
+        name: Remove the throwaway datastore
         if: always()
         run: |
           if [ -n "${REDIS_CI_PREFIX:-}" ]; then
@@ -444,11 +441,11 @@ jobs:
 
   # ---------------------------------------------------------------------------------------
   # Qodana runs once per release, here, and nowhere else (parent ADR-057): inspections, SAST, license audit and the coverage
-  # thresholds of qodana.yaml. A tag `v*` reaches it after the gates. A separate job, because it holds the `id-token`: it runs no
-  # package code (no test, no script: `yarn install` runs none), so a dependency cannot ask for the token. QODANA_TOKEN is read
-  # from the owner's Infisical with the job's GitHub OIDC token, as the project's machine identity (read-only on `dev`), whose
-  # trust names the tags of the repositories of this organization. The coverage report is the one the pull request run of this
-  # tree kept (parent ADR-096).
+  # thresholds of qodana.yaml. A tag `v*` reaches it after the gates, and `mutation` waits for it (ADR-101). A separate job,
+  # because it holds the `id-token`: it runs no package code (no test, no script: `yarn install` runs none), so a dependency
+  # cannot ask for the token. QODANA_TOKEN is read from the owner's Infisical with the job's GitHub OIDC token, as the project's
+  # machine identity (read-only on `dev`), whose trust names the tags of the repositories of this organization. The coverage
+  # report is the one the pull request run of this tree kept (parent ADR-096).
   # ---------------------------------------------------------------------------------------
   qodana:
     name: qodana
@@ -556,3 +553,67 @@ jobs:
             docker run --rm --network none --user 0:0 --entrypoint rm -v "$GITHUB_WORKSPACE:/work" "$image" -rf /work/.idea ||
               echo '::warning::.idea could not be removed: the next checkout on this runner may fail'
           fi
+
+  # ---------------------------------------------------------------------------------------
+  # Mutation testing (score 100) runs on a `v*` tag only (owner, 2026-12-22), and only after `qodana` passed (owner,
+  # 2026-12-27, parent ADR-101): Qodana takes minutes, mutation about an hour or more. The steps it shares with `gates` are
+  # that job's own, taken by YAML alias: one text for the datastores of both.
+  # ⚠️ The `if` asks for a tag alone, never for the results of the jobs before: a skipped job does not fail a run, so a tag
+  # whose Qodana was skipped would pass with no mutation testing. The job runs on every tag, and its first step fails unless
+  # both passed.
+  # ---------------------------------------------------------------------------------------
+  mutation:
+    name: mutation
+    needs: [gates, qodana]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: [self-hosted, Linux, X64]
+    # ⚠️ An exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which reads like somebody pressed a
+    # button rather than like a budget running out. Mutation is the slow gate, and a runner can be several times slower
+    # at Stryker than a workstation. This stays a cap and not a removal: a hung job still dies.
+    timeout-minutes: 120
+    env:
+      DATASTORES: 'true'
+      # Throwaway values for a cluster that lives and dies with this job. They are not secrets and are
+      # never used anywhere else.
+      CI_REDIS_PASSWORD: throwaway-redis-admin-password
+      CI_REDIS_USER_PASSWORD: throwaway-redis-dev-user-password
+    steps:
+      - name: The gates and Qodana passed
+        env:
+          GATES: ${{ needs.gates.result }}
+          QODANA: ${{ needs.qodana.result }}
+        run: |
+          echo "gates=$GATES qodana=$QODANA"
+          [ "$GATES" = success ]
+          [ "$QODANA" = success ]
+
+      - *leftovers
+      - *checkout
+      - *scaffold
+      - *node
+      - *corepack
+      - *install
+      - *redis-cluster
+      - *redis-acl
+      - *scripts
+
+      - name: Gate 6 - mutation score 100 (yarn test:mutation)
+        id: mutation
+        if: steps.scripts.outputs.mutation == 'full'
+        run: yarn test:mutation
+
+      # The same config with the datastore-only patterns dropped. The break threshold is still
+      # 100 and nothing is excused; `.githooks/pre-push` still runs the full config where the
+      # datastores are.
+      - name: Gate 6 - mutation score 100 on the hermetic subset (yarn test:mutation:ci)
+        id: mutation_ci
+        if: steps.scripts.outputs.mutation == 'ci'
+        run: yarn test:mutation:ci
+
+      # Fail closed: a tag whose package declares a mutation run and had none (a step above set no output) must
+      # not pass.
+      - name: Mutation testing ran
+        if: steps.scripts.outputs.mutation != 'none' && steps.mutation.outcome != 'success' && steps.mutation_ci.outcome != 'success'
+        run: exit 1
+
+      - *cleanup
