@@ -60,4 +60,4 @@ A linked worktree needs no env file of its own (parent ADR-029): when it has non
 
 ## Commits
 
-A commit body is wrapped at 150 columns. Style: two spaces, no semicolons, single quotes, `printWidth` 129, `trailingComma` none; everything is English; Node `^26.13.1`, Yarn 4.18.1.
+A commit body is wrapped at 150 columns. Style: two spaces, no semicolons, single quotes, `printWidth` 129, `trailingComma` none; everything is English; Node `^26.15.0`, Yarn 4.18.1.
