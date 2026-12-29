@@ -148,7 +148,7 @@ The hooks run no test and no scan: `pre-commit` is the secret guard and lint of 
 CI (`gates.yml`) runs semgrep and trivy on every pull request, on `main` and on a tag, `yarn test:cov` on a pull request alone (parent
 ADR-096) and `yarn test:mutation` on a `v*` tag only; run `yarn test:cov` yourself before a push. Never run `yarn test:mutation` by hand. Qodana runs once per release in CI (parent
 ADR-057); there is no local Qodana gate.
-A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
+CI runs on `runner4`, the owner's dedicated CI server, a Dependabot pull request included.
 
 A change that only adds or edits Markdown runs no gate and no CodeQL analysis in CI, and lint alone in `pre-push` (workspace
 ADR-085, `.githooks/docs-only.sh`). A `*.md` under `src/`, `test/`, `migrations/`, `sql/` or `redis/`, a new root `README*` or
